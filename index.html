@@ -11,17 +11,40 @@
     <title>CameraCable</title>
   </head>
   <body>
-    <main id="app">
-      <h1>CameraCable</h1>
-      <p class="tagline">
-        Point a camera at any screen and show it, straightened, on the projector.
-      </p>
-      <section aria-labelledby="caps-heading">
-        <h2 id="caps-heading">This browser</h2>
-        <ul id="capabilities"></ul>
-        <p id="verdict" role="status"></p>
-      </section>
+    <header class="toolbar">
+      <strong class="brand">CameraCable</strong>
+      <button id="start" type="button">Start camera</button>
+      <label class="control" hidden>
+        <span>Camera</span>
+        <select id="camera-select"></select>
+      </label>
+      <label class="control" hidden>
+        <input id="lock-auto" type="checkbox" />
+        <span>Lock exposure &amp; focus</span>
+      </label>
+      <label class="control" hidden>
+        <span>Brightness</span>
+        <input id="exposure" type="range" />
+      </label>
+      <span id="info" class="info"></span>
+    </header>
+
+    <p id="message" class="message" role="status"></p>
+
+    <section id="unsupported" class="panel" hidden>
+      <h2>This browser can’t run CameraCable</h2>
+      <ul id="capabilities"></ul>
+    </section>
+
+    <main id="stage" class="stage">
+      <figure class="view">
+        <div id="camera-frame" class="frame">
+          <video id="video"></video>
+        </div>
+        <figcaption>Camera</figcaption>
+      </figure>
     </main>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

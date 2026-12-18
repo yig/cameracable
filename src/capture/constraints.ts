@@ -1,0 +1,89 @@
+/**
+ * Pure helpers for camera constraints, errors and track controls.
+ * Kept free of browser globals so they can be unit-tested.
+ */
+
+/** Ask for the highest resolution the camera offers, rear camera first. */
+export function buildConstraints(deviceId?: string): MediaStreamConstraints {
+  const video: MediaTrackConstraints = {
+    width: { ideal: 3840 },
+    height: { ideal: 2160 },
+    frameRate: { ideal: 30 },
+  };
+  if (deviceId) {
+    video.deviceId = { exact: deviceId };
+  } else {
+    video.facingMode = { ideal: 'environment' };
+  }
+  return { video, audio: false };
+}
+
+/** Turn a getUserMedia failure into a message a presenter can act on. */
+export function describeCameraError(err: unknown): string {
+  switch (errorName(err)) {
+    case 'NotAllowedError':
+    case 'PermissionDeniedError':
+      return 'Camera permission was denied. Allow camera access in the browser’s site settings, then try again.';
+    case 'NotFoundError':
+    case 'DevicesNotFoundError':
+      return 'No camera was found on this device.';
+    case 'NotReadableError':
+    case 'TrackStartError':
+      return 'The camera is in use by another app or tab, or could not be started. Close other apps using it and try again.';
+    case 'OverconstrainedError':
+      return 'The selected camera is no longer available. Pick another camera.';
+    case 'SecurityError':
+      return 'Camera access is blocked on this page. It must be served over HTTPS.';
+    case 'AbortError':
+      return 'Starting the camera was interrupted. Try again.';
+    default:
+      return `Could not start the camera${err instanceof Error && err.message ? `: ${err.message}` : '.'}`;
+  }
+}
+
+/** Error name, matched by shape: DOMException is not an Error subclass everywhere. */
+export function errorName(err: unknown): string {
+  const name = typeof err === 'object' && err !== null ? (err as { name?: unknown }).name : '';
+  return typeof name === 'string' ? name : '';
+}
+
+/**
+ * Image-capture constraints that browsers expose on some cameras but that
+ * TypeScript's DOM types do not yet include.
+ */
+export type AutoMode = 'none' | 'manual' | 'single-shot' | 'continuous';
+
+export interface ExtendedCapabilities {
+  focusMode?: AutoMode[];
+  exposureMode?: AutoMode[];
+  whiteBalanceMode?: AutoMode[];
+  exposureCompensation?: { min: number; max: number; step: number };
+}
+
+export type ModeKey = 'focusMode' | 'exposureMode' | 'whiteBalanceMode';
+export const MODE_KEYS: readonly ModeKey[] = ['focusMode', 'exposureMode', 'whiteBalanceMode'];
+
+/**
+ * Constraints that freeze (lock) or release the camera's automatic focus,
+ * exposure and white balance. Locking keeps the current values: once the
+ * screen is in view, auto-exposure would otherwise keep fighting its
+ * brightness. Only modes the camera reports are included.
+ */
+export function autoModeConstraints(
+  caps: ExtendedCapabilities,
+  lock: boolean,
+): Record<string, AutoMode> {
+  const out: Record<string, AutoMode> = {};
+  for (const key of MODE_KEYS) {
+    const modes = caps[key];
+    if (!modes || modes.length === 0) continue;
+    const wanted: AutoMode[] = lock ? ['manual', 'single-shot'] : ['continuous'];
+    const mode = wanted.find((m) => modes.includes(m));
+    if (mode) out[key] = mode;
+  }
+  return out;
+}
+
+export function canLockAuto(caps: ExtendedCapabilities): boolean {
+  return Object.keys(autoModeConstraints(caps, true)).length > 0;
+}
