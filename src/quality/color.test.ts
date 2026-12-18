@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import { applyCorrection, estimateColor, linearToSrgb, srgbToLinear, type RgbImage } from './color';
+
+/** A "slide": white background with dark text rows, seen through a cast. */
+function slide(cast: [number, number, number], exposure: number, black = 0.02): RgbImage {
+  const w = 64;
+  const h = 40;
+  const data = new Float32Array(w * h * 3);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const text = y % 8 < 2 && x > 6 && x < 50;
+      const v = text ? black : 1;
+      for (let c = 0; c < 3; c++) data[3 * (y * w + x) + c] = v * cast[c]! * exposure + black * 0.5;
+    }
+  }
+  return { width: w, height: h, data };
+}
+
+describe('srgb conversions', () => {
+  it('round-trip', () => {
+    for (const v of [0, 0.001, 0.2, 0.5, 1])
+      expect(linearToSrgb(srgbToLinear(v))).toBeCloseTo(v, 6);
+  });
+});
+
+describe('estimateColor', () => {
+  it('neutralises a warm cast and stretches a dim white to full white', () => {
+    const img = slide([1, 0.85, 0.65], 0.6);
+    const c = estimateColor(img);
+    const white = applyCorrection(
+      c,
+      [0.6, 0.6 * 0.85, 0.6 * 0.65].map((v) => v + 0.01) as [number, number, number],
+    );
+    for (const v of white) expect(v).toBeGreaterThan(0.97);
+    expect(Math.max(...white) - Math.min(...white)).toBeLessThan(0.02);
+  });
+
+  it('keeps text dark', () => {
+    const c = estimateColor(slide([0.9, 0.95, 1], 0.7));
+    const text = applyCorrection(c, [
+      0.02 * 0.9 * 0.7 + 0.01,
+      0.02 * 0.95 * 0.7 + 0.01,
+      0.02 * 0.7 + 0.01,
+    ]);
+    for (const v of text) expect(v).toBeLessThan(0.05);
+  });
+
+  it('corrects a strong tungsten-like cast fully (chroma ~35%)', () => {
+    const c = estimateColor(slide([1, 0.85, 0.646], 0.65));
+    const w = applyCorrection(c, [0.65 + 0.01, 0.65 * 0.85 + 0.01, 0.65 * 0.646 + 0.01]);
+    expect(Math.max(...w) - Math.min(...w)).toBeLessThan(0.03);
+  });
+
+  it('leaves white balance alone when the bright content is strongly coloured', () => {
+    const c = estimateColor(slide([1, 0.3, 0.2], 0.8));
+    expect(c.gains).toEqual([1, 1, 1]);
+  });
+
+  it('does not lift the blacks of a dark slide by much', () => {
+    // Mostly dark grey content with a little white text.
+    const w = 32;
+    const h = 32;
+    const data = new Float32Array(w * h * 3).fill(0.15);
+    for (let i = 0; i < 40; i++) data.fill(0.8, i * 3 * 20, i * 3 * 20 + 3);
+    const c = estimateColor({ width: w, height: h, data });
+    expect(c.black).toBeLessThanOrEqual(c.white * 0.35 + 1e-9);
+  });
+});

@@ -16,9 +16,34 @@ export class RenderTarget {
   width = 0;
   height = 0;
 
-  constructor(private readonly gl: WebGL2RenderingContext) {
+  /**
+   * With `mipmaps`, call `updateMipmaps()` after rendering; sampling it at a
+   * smaller size then averages pixels (anti-aliasing, cheap statistics).
+   */
+  constructor(
+    private readonly gl: WebGL2RenderingContext,
+    readonly mipmaps = false,
+  ) {
     this.texture = createTexture(gl);
+    if (mipmaps) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     this.framebuffer = gl.createFramebuffer();
+  }
+
+  updateMipmaps(): void {
+    if (!this.mipmaps) return;
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, this.texture);
+    gl.generateMipmap(gl.TEXTURE_2D);
+  }
+
+  /** Read the pixels back (RGBA bytes, row 0 = top of the image). */
+  read(): Uint8Array {
+    const gl = this.gl;
+    const out = new Uint8Array(this.width * this.height * 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
+    gl.readPixels(0, 0, this.width, this.height, gl.RGBA, gl.UNSIGNED_BYTE, out);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return out;
   }
 
   /** (Re)allocate storage if the size changed. */

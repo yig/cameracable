@@ -7,6 +7,7 @@ import type { DetectResponse } from '../detect/protocol';
 import { Renderer } from '../gl/renderer';
 import { Tracker } from '../track/tracker';
 import { KeepAwake } from '../platform/wake-lock';
+import { Enhancer } from '../quality/enhancer';
 import { CornerEditor } from '../ui/corner-editor';
 import { Presenter, pickPresentationScreen } from '../ui/presenter';
 import { byId, showControl } from './dom';
@@ -46,6 +47,9 @@ export class App {
   private readonly tracker = new Tracker();
   private readonly lockButton = byId<HTMLButtonElement>('lock-corners');
   private lastConfidence = 0;
+  private readonly enhanceToggle = byId<HTMLInputElement>('enhance');
+  private readonly enhancer = new Enhancer();
+  private lastStats = 0;
   private readonly aspectSelect = byId<HTMLSelectElement>('aspect-select');
   /** Measured width / height of the screen (before snapping). */
   private measuredAspect = 16 / 9;
@@ -228,7 +232,13 @@ export class App {
       }
       if (renderer.isContextLost) return;
       const frame = { video: this.camera.video, quad: this.quad, aspect: this.outputAspect() };
+      renderer.enhancement = {
+        enabled: this.enhanceToggle.checked,
+        color: this.enhancer.color,
+        field: renderer.enhancement.field,
+      };
       if (!renderer.render(frame)) return;
+      this.updateStats(renderer);
       if (renderer.aspect !== lastAspect) {
         lastAspect = renderer.aspect;
         this.outputFrame.style.aspectRatio = String(lastAspect);
@@ -369,6 +379,15 @@ export class App {
       this.detectStatus.textContent = '· looking for a screen…';
       this.detectStatus.className = 'status searching';
     }
+  }
+
+  /** Twice a second, re-estimate the colour correction from the output. */
+  private updateStats(renderer: Renderer): void {
+    const now = performance.now();
+    if (!this.enhanceToggle.checked || now - this.lastStats < 500) return;
+    this.lastStats = now;
+    const stats = renderer.readStats();
+    if (stats) this.enhancer.update(stats.rgba, stats.width, stats.height);
   }
 
   private stopRendering(): void {

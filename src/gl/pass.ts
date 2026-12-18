@@ -56,6 +56,14 @@ export class Pass {
     this.gl.uniform1f(this.location(name), v);
   }
 
+  vec3(name: string, x: number, y: number, z: number): void {
+    this.gl.uniform3f(this.location(name), x, y, z);
+  }
+
+  floats(name: string, values: ArrayLike<number>): void {
+    this.gl.uniform1fv(this.location(name), Array.from(values));
+  }
+
   vec2(name: string, x: number, y: number): void {
     this.gl.uniform2f(this.location(name), x, y);
   }

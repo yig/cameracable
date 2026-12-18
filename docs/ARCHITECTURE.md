@@ -119,8 +119,11 @@ Per-frame passes, in order:
 | present    | Draw to the canvas, letterboxed to the target aspect ratio                                   | #3    |
 
 Statistics that span the whole image (white point, brightness model) change
-slowly, so they are computed about once per second from a small CPU readback
-rather than with GPU reductions. That is the main thing WebGPU compute would
+slowly, so twice a second the renderer draws its mipmapped warped image into a
+128 px wide target and reads that back; `src/quality/` turns it into
+correction parameters (in linear light) that ease towards each new estimate.
+The color pass applies them every frame. Mipmaps on the warped and corrected
+images also anti-alias the preview when it is drawn smaller than the output. That is the main thing WebGPU compute would
 improve, along with FFT moiré filtering and ML inference.
 
 ### 6. UI (`src/ui/`, `src/app/`)
