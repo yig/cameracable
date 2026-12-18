@@ -37,7 +37,7 @@ flowchart LR
     STATS[Image statistics<br/>~1 Hz small readback] -->|uniforms| FILT
   end
   subgraph Detection worker
-    DET[OpenCV.js<br/>find bright quad] --> REF[Sub-pixel refine]
+    DET[Find bright quad<br/>threshold, hull, line fit] --> REF[Sub-pixel refine]
   end
   VID -->|downscaled ImageBitmap<br/>a few times / s| DET
   REF -->|corners + confidence| TRK
@@ -54,16 +54,26 @@ exposes few of these controls, so later stages must cope without them.
 
 ### 2. Detection (`src/detect/`, runs in a Web Worker)
 
-A few times per second, the main thread sends a downscaled copy of the frame
-(about 640 px wide, as a transferable `ImageBitmap`) to a worker. The worker
-lazy-loads OpenCV.js and runs a classical pipeline:
+A few times per second (only when the worker is idle), the main thread draws
+the video into a small canvas (480 px wide), and transfers its RGBA pixels to
+a worker. The detector is plain TypeScript, with no OpenCV: the handful of
+operations it needs are small, which avoids a ~10 MB download and keeps
+everything unit-testable in Node.
 
-grayscale → blur → threshold / edges → contours → polygon approximation →
-convex quadrilaterals → scoring (area, inside/outside brightness contrast,
-rectangularity, closeness to the previous result).
+1. Grayscale, 3×3 box blur, Otsu threshold.
+2. For several thresholds around Otsu's: bright connected regions →
+   convex hull → simplified hull → the four vertices spanning the most area.
+3. Each corner is refined by intersecting lines fitted to the region boundary
+   along the adjacent sides (this also recovers the virtual corners of
+   rounded phone screens).
+4. Candidates are scored on rectangularity (hull area / quad area),
+   brightness contrast with a ring just outside, size, frame-border contact
+   and closeness to the previous result. A candidate that encloses a nearly
+   as good one wins, so a dark title bar does not split the screen.
 
-It returns four corners and a confidence. A refinement step fits lines to the
-screen edges at higher resolution for sub-pixel corners. (Issues #4, #8.)
+`src/detect/synthetic.ts` renders seeded synthetic scenes with a known screen
+for tests and evaluation. Sub-pixel refinement at full resolution is issue #8.
+(Issues #4, #8.)
 
 ### 3. Tracking (`src/track/`)
 
@@ -137,7 +147,7 @@ output on the projector while controls stay on the primary display. (Issue #7.)
 - **Matrices** are stored row-major in TypeScript and transposed when uploaded
   to GLSL (which is column-major).
 - **Threads.** The main thread owns the camera, WebGL and the DOM. CPU-heavy
-  work (OpenCV, statistics if they grow) goes in workers. Never block the
+  work (detection, statistics if they grow) goes in workers. Never block the
   render loop on a worker reply.
 
 ## Source layout
@@ -148,7 +158,7 @@ src/
   main.ts             Bootstrap: capability checks, start the app
   app/                App state machine and wiring
   capture/            Camera acquisition and track controls
-  detect/             Detection worker, OpenCV loader, candidate scoring
+  detect/             Detection worker and client, detector, synthetic scenes
   geometry/           Homography, quads, aspect ratio (pure functions)
   track/              Temporal filtering and lock logic
   gl/                 WebGL2 context, pass framework, shaders

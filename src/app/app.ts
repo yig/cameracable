@@ -1,6 +1,8 @@
 import { Camera, type TrackInfo } from '../capture/camera';
 import { UNIT_SQUARE, type Quad } from '../geometry/homography';
 import { parseQuad } from '../geometry/quad';
+import { DetectorClient } from '../detect/client';
+import type { DetectResponse } from '../detect/protocol';
 import { Renderer } from '../gl/renderer';
 import { byId, showControl } from './dom';
 import { RateMeter, runFrameLoop } from './loop';
@@ -8,9 +10,10 @@ import { RateMeter, runFrameLoop } from './loop';
 /**
  * Wires the page's controls to the camera and the renderer.
  *
- * Until detection (#4) and manual handles (#5) exist, the screen corners come
+ * Screen corners come from the detector. For debugging they can be fixed
  * from the URL, e.g. `?corners=0.1,0.1,0.9,0.15,0.85,0.9,0.12,0.8`
- * (normalized, TL TR BR BL), and default to the whole camera frame.
+ * (normalized, TL TR BR BL), which turns auto-detection off. Press D to show
+ * every detection candidate.
  */
 export class App {
   private readonly camera: Camera;
@@ -28,8 +31,12 @@ export class App {
   private stopLoop: (() => void) | null = null;
   private readonly fps = new RateMeter();
   private trackText = '';
-  private quad: Quad =
-    parseQuad(new URLSearchParams(location.search).get('corners')) ?? UNIT_SQUARE;
+  private readonly autoDetect = byId<HTMLInputElement>('auto-detect');
+  private readonly detectStatus = byId<HTMLSpanElement>('detect-status');
+  private readonly candidatesLayer = byId<SVGGElement & HTMLElement>('candidates');
+  private detector: DetectorClient | null = null;
+  private detected = false;
+  private quad: Quad = UNIT_SQUARE;
 
   constructor() {
     this.camera = new Camera(byId<HTMLVideoElement>('video'));
@@ -51,7 +58,19 @@ export class App {
     this.outputCanvas.addEventListener('webglcontextrestored', () => {
       this.renderer = null;
     });
-    this.setQuad(this.quad);
+    const urlQuad = parseQuad(new URLSearchParams(location.search).get('corners'));
+    if (urlQuad) {
+      this.autoDetect.checked = false;
+      this.setQuad(urlQuad);
+    } else {
+      this.setQuad(UNIT_SQUARE);
+    }
+    this.autoDetect.addEventListener('change', () => this.updateDetectStatus());
+    document.addEventListener('keydown', (e) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      if (e.key === 'd' || e.key === 'D')
+        this.candidatesLayer.hidden = !this.candidatesLayer.hidden;
+    });
   }
 
   setQuad(quad: Quad): void {
@@ -87,6 +106,10 @@ export class App {
     const renderer = this.renderer;
     let lastAspect = 0;
     this.stopLoop = runFrameLoop(this.camera.video, () => {
+      if (this.autoDetect.checked) {
+        this.detector ??= new DetectorClient((r) => this.onDetection(r));
+        this.detector.maybeDetect(this.camera.video, this.detected ? this.quad : null);
+      }
       if (renderer.isContextLost) return;
       if (!renderer.render({ video: this.camera.video, quad: this.quad })) return;
       if (renderer.aspect !== lastAspect) {
@@ -96,6 +119,33 @@ export class App {
       this.fps.tick(performance.now());
       this.showInfo();
     });
+  }
+
+  private onDetection(r: DetectResponse): void {
+    this.candidatesLayer.replaceChildren(
+      ...r.candidates.map((c) => {
+        const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+        poly.setAttribute('points', c.quad.map(([x, y]) => `${x},${y}`).join(' '));
+        return poly;
+      }),
+    );
+    if (!this.autoDetect.checked) return;
+    this.detected = r.quad !== null;
+    if (r.quad) this.setQuad(r.quad);
+    this.updateDetectStatus(r.confidence);
+  }
+
+  private updateDetectStatus(confidence = 0): void {
+    if (!this.autoDetect.checked) {
+      this.detectStatus.textContent = '';
+      this.detectStatus.className = 'status';
+    } else if (this.detected) {
+      this.detectStatus.textContent = `· screen found (${Math.round(confidence * 100)}%)`;
+      this.detectStatus.className = 'status found';
+    } else {
+      this.detectStatus.textContent = '· looking for a screen…';
+      this.detectStatus.className = 'status searching';
+    }
   }
 
   private stopRendering(): void {

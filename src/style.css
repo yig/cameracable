@@ -151,3 +151,23 @@ button:hover {
   stroke-width: 2px;
   vector-effect: non-scaling-stroke;
 }
+
+#candidates polygon {
+  fill: none;
+  stroke: rgb(255 200 0 / 0.7);
+  stroke-width: 1px;
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.status {
+  margin-left: 0.5rem;
+}
+
+.status.found {
+  color: #6c6;
+}
+
+.status.searching {
+  color: #db6;
+}

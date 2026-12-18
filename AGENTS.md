@@ -13,7 +13,7 @@ before making structural changes, and update it when the structure changes.
 
 - TypeScript (strict), Vite, no UI framework
 - WebGL2 for rendering (WebGPU later, issue #21)
-- OpenCV.js in a Web Worker for detection
+- Screen detection in plain TypeScript, run in a Web Worker (no OpenCV)
 - Vitest for unit tests, ESLint + Prettier
 
 ## Commands

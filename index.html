@@ -18,6 +18,10 @@
         <span>Camera</span>
         <select id="camera-select"></select>
       </label>
+      <label class="control">
+        <input id="auto-detect" type="checkbox" checked />
+        <span>Auto-detect screen</span>
+      </label>
       <label class="control" hidden>
         <input id="lock-auto" type="checkbox" />
         <span>Lock exposure &amp; focus</span>
@@ -41,10 +45,11 @@
         <div id="camera-frame" class="frame">
           <video id="video"></video>
           <svg id="overlay" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
+            <g id="candidates" hidden></g>
             <polygon id="quad-outline" points="" />
           </svg>
         </div>
-        <figcaption>Camera</figcaption>
+        <figcaption>Camera <span id="detect-status" class="status"></span></figcaption>
       </figure>
       <figure class="view">
         <div id="output-frame" class="frame">
