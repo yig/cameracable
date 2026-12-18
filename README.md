@@ -49,14 +49,14 @@ npm run dev:https
 
 Other commands:
 
-| Command | What it does |
-|---|---|
-| `npm run build` | Typecheck and build to `dist/` |
-| `npm run preview` | Serve the production build |
-| `npm test` | Run unit tests (Vitest) |
-| `npm run lint` | ESLint |
-| `npm run format` | Prettier |
-| `npm run check` | Typecheck, lint, format check and tests (what CI runs) |
+| Command           | What it does                                           |
+| ----------------- | ------------------------------------------------------ |
+| `npm run build`   | Typecheck and build to `dist/`                         |
+| `npm run preview` | Serve the production build                             |
+| `npm test`        | Run unit tests (Vitest)                                |
+| `npm run lint`    | ESLint                                                 |
+| `npm run format`  | Prettier                                               |
+| `npm run check`   | Typecheck, lint, format check and tests (what CI runs) |
 
 ## Browser support
 
