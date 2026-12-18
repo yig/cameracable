@@ -45,6 +45,8 @@ export class App {
   private readonly tracker = new Tracker();
   private readonly lockButton = byId<HTMLButtonElement>('lock-corners');
   private lastConfidence = 0;
+  /** Edge-fit residual of the last refinement (pixels), if any. */
+  private refined: number | null = null;
   private readonly presentButton = byId<HTMLButtonElement>('present');
   private readonly displaySelect = byId<HTMLSelectElement>('display-select');
   private readonly chooseDisplayButton = byId<HTMLButtonElement>('choose-display');
@@ -216,8 +218,13 @@ export class App {
       }),
     );
     if (!this.autoDetect.checked) return;
+    const wasLocked = this.tracker.isLocked();
     const quad = this.tracker.update(r.quad, r.confidence, performance.now() / 1000);
     if (quad && quad !== this.quad) this.setQuad(quad);
+    if (!wasLocked && this.tracker.isLocked()) {
+      this.refined = null;
+      void this.refineCorners();
+    }
     this.lastConfidence = r.confidence;
     this.updateDetectStatus();
   }
@@ -268,6 +275,19 @@ export class App {
     this.chooseDisplayButton.hidden = true;
   }
 
+  /** Once the corners lock, refine them to sub-pixel accuracy at full resolution. */
+  private async refineCorners(): Promise<void> {
+    const before = this.tracker.quad;
+    if (!this.detector || !before) return;
+    const r = await this.detector.refine(this.camera.video, before);
+    // Ignore the result if the corners changed while refining.
+    if (!r?.quad || this.tracker.quad !== before || !this.tracker.isLocked()) return;
+    this.tracker.refine(r.quad);
+    this.setQuad(r.quad);
+    this.refined = r.residual;
+    this.updateDetectStatus();
+  }
+
   private toggleLock(): void {
     if (this.tracker.state === 'locked') {
       this.tracker.unlock();
@@ -288,7 +308,10 @@ export class App {
       this.detectStatus.textContent = this.manual ? '· corners set by hand' : '';
       this.detectStatus.className = 'status';
     } else if (state === 'locked') {
-      this.detectStatus.textContent = '· screen locked';
+      this.detectStatus.textContent =
+        this.refined !== null
+          ? `· screen locked, edges fitted to ${this.refined.toFixed(1)} px`
+          : '· screen locked';
       this.detectStatus.className = 'status found';
     } else if (state === 'tracking') {
       this.detectStatus.textContent = `· screen found (${Math.round(this.lastConfidence * 100)}%)`;

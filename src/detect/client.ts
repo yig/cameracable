@@ -1,20 +1,24 @@
 import type { Quad } from '../geometry/homography';
-import type { DetectRequest, DetectResponse } from './protocol';
+import type { DetectResponse, RefineResponse, WorkerRequest, WorkerResponse } from './protocol';
 
 /** Width of the frame sent to the detector, in pixels. */
 export const DETECT_WIDTH = 480;
+/** Largest frame width used for sub-pixel refinement. */
+export const REFINE_MAX_WIDTH = 2048;
 
 /**
- * Runs detection in a worker without ever blocking rendering: a frame is
- * sent only when the worker is idle and the minimum interval has passed.
+ * Talks to the detection worker without ever blocking rendering: a detection
+ * frame is sent only when no detection is in flight and the minimum interval
+ * has passed. Refinement requests are occasional and return a promise.
  */
 export class DetectorClient {
   private readonly worker: Worker;
-  private readonly canvas = document.createElement('canvas');
-  private readonly ctx: CanvasRenderingContext2D;
+  private readonly small = document.createElement('canvas');
+  private readonly large = document.createElement('canvas');
   private busy = false;
   private lastSent = 0;
   private nextId = 1;
+  private readonly pendingRefines = new Map<number, (r: RefineResponse) => void>();
 
   constructor(
     private readonly onResult: (r: DetectResponse) => void,
@@ -22,44 +26,67 @@ export class DetectorClient {
     public intervalMs = 200,
   ) {
     this.worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
-    this.worker.onmessage = (e: MessageEvent<DetectResponse>) => {
-      this.busy = false;
-      this.onResult(e.data);
+    this.worker.onmessage = (e: MessageEvent<WorkerResponse>) => {
+      const r = e.data;
+      if (r.kind === 'detect') {
+        this.busy = false;
+        this.onResult(r);
+      } else {
+        this.pendingRefines.get(r.id)?.(r);
+        this.pendingRefines.delete(r.id);
+      }
     };
     this.worker.onerror = (e) => {
       this.busy = false;
       console.error('Detection worker error', e.message);
     };
-    const ctx = this.canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) throw new Error('2D canvas is not available.');
-    this.ctx = ctx;
   }
 
-  /** Send the current frame if the worker is free and enough time has passed. */
+  /** Send the current frame if no detection is running and enough time has passed. */
   maybeDetect(video: HTMLVideoElement, previous: Quad | null, now = performance.now()): void {
     if (this.busy || now - this.lastSent < this.intervalMs) return;
-    if (video.videoWidth === 0) return;
-    const width = Math.min(DETECT_WIDTH, video.videoWidth);
-    const height = Math.round((width * video.videoHeight) / video.videoWidth);
-    if (this.canvas.width !== width || this.canvas.height !== height) {
-      this.canvas.width = width;
-      this.canvas.height = height;
-    }
-    this.ctx.drawImage(video, 0, 0, width, height);
-    const { data } = this.ctx.getImageData(0, 0, width, height);
-    const request: DetectRequest = {
-      id: this.nextId++,
-      width,
-      height,
-      rgba: data.buffer,
-      previous,
-    };
+    const frame = grab(this.small, video, DETECT_WIDTH);
+    if (!frame) return;
     this.busy = true;
     this.lastSent = now;
-    this.worker.postMessage(request, [data.buffer]);
+    this.post({ kind: 'detect', id: this.nextId++, ...frame, previous }, frame.rgba);
+  }
+
+  /** Refine corners on a full-resolution frame (up to REFINE_MAX_WIDTH wide). */
+  refine(video: HTMLVideoElement, quad: Quad): Promise<RefineResponse | null> {
+    const frame = grab(this.large, video, REFINE_MAX_WIDTH);
+    if (!frame) return Promise.resolve(null);
+    const id = this.nextId++;
+    return new Promise((resolve) => {
+      this.pendingRefines.set(id, resolve);
+      this.post({ kind: 'refine', id, ...frame, quad }, frame.rgba);
+    });
   }
 
   dispose(): void {
     this.worker.terminate();
   }
+
+  private post(req: WorkerRequest, transfer: ArrayBuffer): void {
+    this.worker.postMessage(req, [transfer]);
+  }
+}
+
+/** Draw the video into `canvas` at most `maxWidth` wide and read its pixels. */
+function grab(
+  canvas: HTMLCanvasElement,
+  video: HTMLVideoElement,
+  maxWidth: number,
+): { width: number; height: number; rgba: ArrayBuffer } | null {
+  if (video.videoWidth === 0) return null;
+  const width = Math.min(maxWidth, video.videoWidth);
+  const height = Math.round((width * video.videoHeight) / video.videoWidth);
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+  }
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.drawImage(video, 0, 0, width, height);
+  return { width, height, rgba: ctx.getImageData(0, 0, width, height).data.buffer };
 }

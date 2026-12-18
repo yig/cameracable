@@ -71,8 +71,15 @@ everything unit-testable in Node.
    and closeness to the previous result. A candidate that encloses a nearly
    as good one wins, so a dark title bar does not split the screen.
 
+When the tracker locks, one frame at up to 2048 px wide goes to the worker for
+**sub-pixel refinement** (`src/detect/refine.ts`): about 40 short brightness
+profiles across each side locate the edge (gradient peak with a parabola fit,
+all steps of the majority sign so content edges are ignored), a robust line is
+fitted per side, and neighbouring lines are intersected.
+
 `src/detect/synthetic.ts` renders seeded synthetic scenes with a known screen
-for tests and evaluation. Sub-pixel refinement at full resolution is issue #8.
+for tests and evaluation.
+
 (Issues #4, #8.)
 
 ### 3. Tracking (`src/track/`)

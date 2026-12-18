@@ -56,6 +56,11 @@ export class Tracker {
     return this._state;
   }
 
+  /** Method form of `state === 'locked'`, so callers re-read it after updates. */
+  isLocked(): boolean {
+    return this._state === 'locked';
+  }
+
   /** The corners to render with, or null before anything was found. */
   get quad(): Quad | null {
     return this.current;
@@ -110,6 +115,12 @@ export class Tracker {
     this.resetFilters();
     this._state = 'locked';
     this.pending = [];
+  }
+
+  /** Replace the corners with a more accurate estimate, keeping the state. */
+  refine(quad: Quad): void {
+    this.current = quad;
+    this.lastRaw = quad;
   }
 
   reset(): void {
