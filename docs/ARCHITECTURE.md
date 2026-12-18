@@ -108,15 +108,14 @@ they port mechanically to WGSL for the WebGPU path.
 
 Per-frame passes, in order:
 
-| Pass       | What it does                                                                                 | Issue |
-| ---------- | -------------------------------------------------------------------------------------------- | ----- |
-| upload     | Copy the current video frame into a texture                                                  | #3    |
-| warp       | For each output pixel, map its UV through the homography into camera UV and sample (bicubic) | #3    |
-| moiré      | Pre-filter sized to the estimated screen pixel pitch                                         | #12   |
-| color      | 3×3 white-balance matrix, levels, gamma                                                      | #10   |
-| flat-field | Divide by a smooth brightness model (vignetting, viewing angle)                              | #11   |
-| temporal   | Running average with per-pixel change detection (noise, flicker)                             | #13   |
-| present    | Draw to the canvas, letterboxed to the target aspect ratio                                   | #3    |
+| Pass      | What it does                                                                                                                                                                                             | Issue    |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| upload    | Copy the current video frame into a texture                                                                                                                                                              | #3       |
+| warp      | Map each output pixel through the homography into the camera frame and sample: bicubic, or up to 3×3 samples over the pixel's footprint where the warp shrinks the image, so resampling adds no aliasing | #3, #12  |
+| chroma ×2 | Edge-aware chroma smoothing, horizontal then vertical: removes colour moiré, keeps brightness and colour edges                                                                                           | #12      |
+| color     | In linear light: divide by the smooth brightness falloff (flat field), white-balance gains, levels                                                                                                       | #10, #11 |
+| temporal  | Running average with per-pixel change detection (noise, flicker)                                                                                                                                         | #13      |
+| present   | Draw to the canvas, letterboxed to the target aspect ratio (mipmapped, so a smaller preview is anti-aliased)                                                                                             | #3       |
 
 Statistics that span the whole image (white point, brightness model) change
 slowly, so twice a second the renderer draws its mipmapped warped image into a
