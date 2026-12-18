@@ -8,6 +8,7 @@ import chromaSource from './shaders/chroma.frag.glsl?raw';
 import colorSource from './shaders/color.frag.glsl?raw';
 import copySource from './shaders/copy.frag.glsl?raw';
 import presentSource from './shaders/present.frag.glsl?raw';
+import temporalSource from './shaders/temporal.frag.glsl?raw';
 import warpSource from './shaders/warp.frag.glsl?raw';
 import { RenderTarget, VideoTexture } from './target';
 
@@ -23,8 +24,13 @@ export interface Frame {
   aspect?: number;
 }
 
+/** Longest temporal average, in frames. */
+const MAX_FRAMES = 8;
+
 export interface Enhancement {
   enabled: boolean;
+  /** Average over time where the image is still (noise, flicker). */
+  denoise: boolean;
   /** Colour-moiré suppression, 0 (off) to 1. */
   descreen: number;
   color: ColorCorrection;
@@ -46,6 +52,10 @@ export class Renderer {
   private readonly chromaA: RenderTarget;
   private readonly chromaB: RenderTarget;
   private readonly chroma: Pass;
+  private readonly temporal: Pass;
+  private history: [RenderTarget, RenderTarget];
+  private historyValid = false;
+  private lastHomography = '';
   private readonly stats: RenderTarget;
   private readonly warp: Pass;
   private readonly color: Pass;
@@ -56,6 +66,7 @@ export class Renderer {
   aspect = 16 / 9;
   enhancement: Enhancement = {
     enabled: true,
+    denoise: true,
     descreen: 1,
     color: NO_CORRECTION,
     field: FLAT_FIELD,
@@ -77,6 +88,10 @@ export class Renderer {
     this.chromaA = new RenderTarget(gl);
     this.chromaB = new RenderTarget(gl);
     this.chroma = new Pass(gl, chromaSource, 'chroma');
+    this.temporal = new Pass(gl, temporalSource, 'temporal');
+    // Half floats keep the running average from banding in 8 bits.
+    const float = gl.getExtension('EXT_color_buffer_float') !== null;
+    this.history = [new RenderTarget(gl, false, float), new RenderTarget(gl, false, float)];
     this.stats = new RenderTarget(gl);
     this.warp = new Pass(gl, warpSource, 'warp');
     this.color = new Pass(gl, colorSource, 'color');
@@ -112,14 +127,20 @@ export class Renderer {
     const e = this.enhancement;
     if (e.enabled) {
       let colorInput = this.warped;
+      if (e.denoise) {
+        colorInput = this.denoise(homography.join(','), size.width, size.height);
+      } else {
+        this.historyValid = false;
+      }
       if (e.descreen > 0) {
         // Tap spacing grows with the output so the filter spans a similar
         // fraction of the screen at any resolution.
         const tap = Math.max(1, size.width / 640);
         this.chromaA.resize(size.width, size.height);
         this.chromaB.resize(size.width, size.height);
+        const chromaInput = colorInput;
         this.chroma.run(this.chromaA, (p) => {
-          p.texture('uImage', this.warped.texture);
+          p.texture('uImage', chromaInput.texture);
           p.vec2('uStep', tap / size.width, 0);
           p.float('uStrength', e.descreen);
         });
@@ -153,6 +174,28 @@ export class Renderer {
     return true;
   }
 
+  /** Blend the warped frame into the running average; returns the result. */
+  private denoise(homographyKey: string, width: number, height: number): RenderTarget {
+    const [prev, next] = this.history;
+    next.resize(width, height);
+    const reset =
+      !this.historyValid ||
+      homographyKey !== this.lastHomography ||
+      prev.width !== width ||
+      prev.height !== height;
+    this.temporal.run(next, (p) => {
+      p.texture('uCurrent', this.warped.texture);
+      p.texture('uHistory', prev.texture);
+      p.vec2('uTexel', 1 / width, 1 / height);
+      p.float('uMaxFrames', MAX_FRAMES);
+      p.float('uReset', reset ? 1 : 0);
+    });
+    this.history = [next, prev];
+    this.historyValid = true;
+    this.lastHomography = homographyKey;
+    return next;
+  }
+
   /**
    * A small (STATS_WIDTH wide) average-downsampled copy of the uncorrected
    * straightened image, as RGBA bytes with row 0 at the top. Call after
@@ -180,8 +223,17 @@ export class Renderer {
   }
 
   dispose(): void {
-    for (const p of [this.warp, this.chroma, this.color, this.copy, this.present]) p.dispose();
-    for (const t of [this.warped, this.chromaA, this.chromaB, this.corrected, this.stats]) {
+    for (const p of [this.warp, this.temporal, this.chroma, this.color, this.copy, this.present]) {
+      p.dispose();
+    }
+    for (const t of [
+      this.warped,
+      ...this.history,
+      this.chromaA,
+      this.chromaB,
+      this.corrected,
+      this.stats,
+    ]) {
       t.dispose();
     }
     this.video.dispose();

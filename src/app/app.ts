@@ -49,6 +49,7 @@ export class App {
   private lastConfidence = 0;
   private readonly enhanceToggle = byId<HTMLInputElement>('enhance');
   private readonly moireToggle = byId<HTMLInputElement>('reduce-moire');
+  private readonly denoiseToggle = byId<HTMLInputElement>('denoise');
   private readonly enhancer = new Enhancer();
   private lastStats = 0;
   private readonly aspectSelect = byId<HTMLSelectElement>('aspect-select');
@@ -235,6 +236,7 @@ export class App {
       const frame = { video: this.camera.video, quad: this.quad, aspect: this.outputAspect() };
       renderer.enhancement = {
         enabled: this.enhanceToggle.checked,
+        denoise: this.denoiseToggle.checked,
         descreen: this.moireToggle.checked ? 1 : 0,
         color: this.enhancer.color,
         field: this.enhancer.field,
