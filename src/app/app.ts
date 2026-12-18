@@ -4,6 +4,7 @@ import { parseQuad } from '../geometry/quad';
 import { DetectorClient } from '../detect/client';
 import type { DetectResponse } from '../detect/protocol';
 import { Renderer } from '../gl/renderer';
+import { Tracker } from '../track/tracker';
 import { CornerEditor } from '../ui/corner-editor';
 import { byId, showControl } from './dom';
 import { RateMeter, runFrameLoop } from './loop';
@@ -39,7 +40,9 @@ export class App {
   private readonly editor: CornerEditor;
   private manual = false;
   private detector: DetectorClient | null = null;
-  private detected = false;
+  private readonly tracker = new Tracker();
+  private readonly lockButton = byId<HTMLButtonElement>('lock-corners');
+  private lastConfidence = 0;
   private quad: Quad = UNIT_SQUARE;
 
   constructor() {
@@ -50,6 +53,7 @@ export class App {
       (quad) => this.onManualEdit(quad),
       (n) => this.onTapProgress(n),
     );
+    this.lockButton.addEventListener('click', () => this.toggleLock());
     this.tapButton.addEventListener('click', () => {
       if (this.editor.isTapping) {
         this.editor.cancelTapping();
@@ -80,12 +84,16 @@ export class App {
     if (urlQuad) {
       this.autoDetect.checked = false;
       this.manual = true;
+      this.tracker.set(urlQuad);
       this.setQuad(urlQuad);
     } else {
       this.setQuad(UNIT_SQUARE);
     }
     this.autoDetect.addEventListener('change', () => {
-      if (this.autoDetect.checked) this.manual = false;
+      if (this.autoDetect.checked) {
+        this.manual = false;
+        this.tracker.reset();
+      }
       this.updateDetectStatus();
     });
     document.addEventListener('keydown', (e) => {
@@ -131,7 +139,9 @@ export class App {
     this.stopLoop = runFrameLoop(this.camera.video, () => {
       if (this.autoDetect.checked) {
         this.detector ??= new DetectorClient((r) => this.onDetection(r));
-        this.detector.maybeDetect(this.camera.video, this.detected ? this.quad : null);
+        // While locked, detection only watches for the camera being bumped.
+        this.detector.intervalMs = this.tracker.state === 'locked' ? 1000 : 200;
+        this.detector.maybeDetect(this.camera.video, this.tracker.quad);
       }
       if (renderer.isContextLost) return;
       if (!renderer.render({ video: this.camera.video, quad: this.quad })) return;
@@ -148,6 +158,7 @@ export class App {
   private onManualEdit(quad: Quad): void {
     this.manual = true;
     this.autoDetect.checked = false;
+    this.tracker.set(quad);
     this.quad = quad;
     this.outline.setAttribute('points', quad.map(([x, y]) => `${x},${y}`).join(' '));
     this.updateDetectStatus();
@@ -172,17 +183,36 @@ export class App {
       }),
     );
     if (!this.autoDetect.checked) return;
-    this.detected = r.quad !== null;
-    if (r.quad) this.setQuad(r.quad);
-    this.updateDetectStatus(r.confidence);
+    const quad = this.tracker.update(r.quad, r.confidence, performance.now() / 1000);
+    if (quad && quad !== this.quad) this.setQuad(quad);
+    this.lastConfidence = r.confidence;
+    this.updateDetectStatus();
   }
 
-  private updateDetectStatus(confidence = 0): void {
+  private toggleLock(): void {
+    if (this.tracker.state === 'locked') {
+      this.tracker.unlock();
+      if (!this.autoDetect.checked) {
+        this.autoDetect.checked = true;
+        this.manual = false;
+      }
+    } else {
+      this.tracker.set(this.quad);
+    }
+    this.updateDetectStatus();
+  }
+
+  private updateDetectStatus(): void {
+    const state = this.tracker.state;
+    this.lockButton.textContent = state === 'locked' ? 'Unlock corners' : 'Lock corners';
     if (!this.autoDetect.checked) {
       this.detectStatus.textContent = this.manual ? '· corners set by hand' : '';
       this.detectStatus.className = 'status';
-    } else if (this.detected) {
-      this.detectStatus.textContent = `· screen found (${Math.round(confidence * 100)}%)`;
+    } else if (state === 'locked') {
+      this.detectStatus.textContent = '· screen locked';
+      this.detectStatus.className = 'status found';
+    } else if (state === 'tracking') {
+      this.detectStatus.textContent = `· screen found (${Math.round(this.lastConfidence * 100)}%)`;
       this.detectStatus.className = 'status found';
     } else {
       this.detectStatus.textContent = '· looking for a screen…';

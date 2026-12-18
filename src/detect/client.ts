@@ -18,7 +18,8 @@ export class DetectorClient {
 
   constructor(
     private readonly onResult: (r: DetectResponse) => void,
-    private readonly intervalMs = 200,
+    /** Minimum time between detections. */
+    public intervalMs = 200,
   ) {
     this.worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
     this.worker.onmessage = (e: MessageEvent<DetectResponse>) => {
