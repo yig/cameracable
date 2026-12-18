@@ -1,0 +1,50 @@
+import type { Point, Quad } from './homography';
+
+const dist = (a: Point, b: Point): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+/** Convert a quad from normalized coordinates to pixels. */
+export function toPixels(quad: Quad, width: number, height: number): Quad {
+  return quad.map(([x, y]) => [x * width, y * height]) as unknown as Quad;
+}
+
+/** True if the quad is strictly convex with consistent (TL,TR,BR,BL) winding. */
+export function isConvex(quad: Quad): boolean {
+  let sign = 0;
+  for (let i = 0; i < 4; i++) {
+    const a = quad[i]!;
+    const b = quad[(i + 1) % 4]!;
+    const c = quad[(i + 2) % 4]!;
+    const cross = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+    if (Math.abs(cross) < 1e-12) return false;
+    const s = Math.sign(cross);
+    if (sign === 0) sign = s;
+    else if (s !== sign) return false;
+  }
+  return true;
+}
+
+/**
+ * Rough aspect ratio (width / height) of the rectangle a quad shows, from the
+ * average lengths of opposite sides in pixels. Ignores perspective
+ * foreshortening; issue #9 replaces this with a proper estimate.
+ */
+export function roughAspect(quadPx: Quad): number {
+  const [tl, tr, br, bl] = quadPx;
+  const w = (dist(tl, tr) + dist(bl, br)) / 2;
+  const h = (dist(tl, bl) + dist(tr, br)) / 2;
+  return h > 0 ? w / h : 1;
+}
+
+/** Parse "x0,y0,x1,y1,x2,y2,x3,y3" (normalized, TL,TR,BR,BL); null if invalid. */
+export function parseQuad(text: string | null): Quad | null {
+  if (!text) return null;
+  const n = text.split(',').map(Number);
+  if (n.length !== 8 || n.some((v) => !Number.isFinite(v))) return null;
+  const q: Quad = [
+    [n[0]!, n[1]!],
+    [n[2]!, n[3]!],
+    [n[4]!, n[5]!],
+    [n[6]!, n[7]!],
+  ];
+  return isConvex(q) ? q : null;
+}
