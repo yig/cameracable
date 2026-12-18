@@ -126,6 +126,14 @@ output on the projector while controls stay on the primary display. (Issue #7.)
 - **Homography direction.** The warp shader needs output UV → camera UV, so
   the homography stored for rendering maps the unit square onto the detected
   quad.
+- **Texture orientation.** Row 0 of every texture is the **top** of the
+  image (video frames are uploaded without flipping). In offscreen passes the
+  vertex shader's `vUv` is therefore already image coordinates with a top-left
+  origin; only the final present pass flips, because the canvas has a
+  bottom-left origin.
+- **Debug corners.** Until detection and manual handles exist, corners can be
+  given in the URL: `?corners=x0,y0,x1,y1,x2,y2,x3,y3` (normalized, TL TR BR
+  BL). Without it the whole camera frame is used.
 - **Matrices** are stored row-major in TypeScript and transposed when uploaded
   to GLSL (which is column-major).
 - **Threads.** The main thread owns the camera, WebGL and the DOM. CPU-heavy

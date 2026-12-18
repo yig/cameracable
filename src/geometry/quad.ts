@@ -29,10 +29,17 @@ export function isConvex(quad: Quad): boolean {
  * foreshortening; issue #9 replaces this with a proper estimate.
  */
 export function roughAspect(quadPx: Quad): number {
-  const [tl, tr, br, bl] = quadPx;
-  const w = (dist(tl, tr) + dist(bl, br)) / 2;
-  const h = (dist(tl, bl) + dist(tr, br)) / 2;
-  return h > 0 ? w / h : 1;
+  const { width, height } = averageSides(quadPx);
+  return height > 0 ? width / height : 1;
+}
+
+/** Average lengths of the top/bottom (width) and left/right (height) sides. */
+export function averageSides(quad: Quad): { width: number; height: number } {
+  const [tl, tr, br, bl] = quad;
+  return {
+    width: (dist(tl, tr) + dist(bl, br)) / 2,
+    height: (dist(tl, bl) + dist(tr, br)) / 2,
+  };
 }
 
 /** Parse "x0,y0,x1,y1,x2,y2,x3,y3" (normalized, TL,TR,BR,BL); null if invalid. */
