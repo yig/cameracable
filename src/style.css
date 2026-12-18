@@ -214,3 +214,24 @@ button:hover {
   pointer-events: none;
   z-index: 3;
 }
+
+button.primary {
+  background: #2b5fd9;
+  border-color: #3d6fe6;
+}
+
+button.primary:hover {
+  background: #3468e0;
+}
+
+/* Full-screen presentation: the output fills the display. */
+.frame.presenting {
+  width: 100vw;
+  height: 100vh;
+  aspect-ratio: auto !important;
+  background: #000;
+}
+
+.frame.presenting.idle {
+  cursor: none;
+}

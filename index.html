@@ -22,6 +22,12 @@
         <input id="auto-detect" type="checkbox" checked />
         <span>Auto-detect screen</span>
       </label>
+      <button id="present" type="button" class="primary">Present</button>
+      <button id="choose-display" type="button" hidden>Choose display…</button>
+      <label class="control" hidden>
+        <span>On</span>
+        <select id="display-select"></select>
+      </label>
       <button id="lock-corners" type="button">Lock corners</button>
       <button id="tap-corners" type="button">Tap corners</button>
       <label class="control" hidden>
@@ -57,7 +63,7 @@
         <div id="output-frame" class="frame">
           <canvas id="output"></canvas>
         </div>
-        <figcaption>Straightened</figcaption>
+        <figcaption>Straightened · press F or Present for full screen</figcaption>
       </figure>
     </main>
 

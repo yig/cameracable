@@ -5,7 +5,9 @@ import { DetectorClient } from '../detect/client';
 import type { DetectResponse } from '../detect/protocol';
 import { Renderer } from '../gl/renderer';
 import { Tracker } from '../track/tracker';
+import { KeepAwake } from '../platform/wake-lock';
 import { CornerEditor } from '../ui/corner-editor';
+import { Presenter, pickPresentationScreen } from '../ui/presenter';
 import { byId, showControl } from './dom';
 import { RateMeter, runFrameLoop } from './loop';
 
@@ -43,6 +45,11 @@ export class App {
   private readonly tracker = new Tracker();
   private readonly lockButton = byId<HTMLButtonElement>('lock-corners');
   private lastConfidence = 0;
+  private readonly presentButton = byId<HTMLButtonElement>('present');
+  private readonly displaySelect = byId<HTMLSelectElement>('display-select');
+  private readonly chooseDisplayButton = byId<HTMLButtonElement>('choose-display');
+  private readonly presenter: Presenter;
+  private readonly keepAwake = new KeepAwake();
   private quad: Quad = UNIT_SQUARE;
 
   constructor() {
@@ -53,6 +60,12 @@ export class App {
       (quad) => this.onManualEdit(quad),
       (n) => this.onTapProgress(n),
     );
+    this.presenter = new Presenter(this.outputFrame, (on) => {
+      this.presentButton.textContent = on ? 'Exit full screen' : 'Present';
+    });
+    this.presentButton.addEventListener('click', () => void this.togglePresent());
+    this.chooseDisplayButton.hidden = !Presenter.canChooseDisplay;
+    this.chooseDisplayButton.addEventListener('click', () => void this.chooseDisplay());
     this.lockButton.addEventListener('click', () => this.toggleLock());
     this.tapButton.addEventListener('click', () => {
       if (this.editor.isTapping) {
@@ -96,11 +109,30 @@ export class App {
       }
       this.updateDetectStatus();
     });
-    document.addEventListener('keydown', (e) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
-      if (e.key === 'd' || e.key === 'D')
+    document.addEventListener('keydown', (e) => this.onKey(e));
+  }
+
+  /** Shortcuts: F full screen, L lock, D detection overlay, Esc cancel tapping. */
+  private onKey(e: KeyboardEvent): void {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    switch (e.key.toLowerCase()) {
+      case 'f':
+        void this.togglePresent();
+        break;
+      case 'l':
+        this.toggleLock();
+        break;
+      case 'd':
         this.candidatesLayer.hidden = !this.candidatesLayer.hidden;
-    });
+        break;
+      case 'escape':
+        if (this.editor.isTapping) {
+          this.editor.cancelTapping();
+          this.onTapProgress(-1);
+        }
+        break;
+    }
   }
 
   setQuad(quad: Quad): void {
@@ -119,6 +151,7 @@ export class App {
       this.lockAuto.checked = false;
       this.updateTrackInfo(info);
       this.startRendering();
+      void this.keepAwake.enable();
     } catch (err) {
       this.setMessage(err instanceof Error ? err.message : String(err));
     } finally {
@@ -187,6 +220,52 @@ export class App {
     if (quad && quad !== this.quad) this.setQuad(quad);
     this.lastConfidence = r.confidence;
     this.updateDetectStatus();
+  }
+
+  /** Full screen, on the display chosen in the display menu if any. */
+  private async togglePresent(): Promise<void> {
+    if (this.presenter.isPresenting) {
+      await this.presenter.exit();
+      return;
+    }
+    const index = this.displaySelect.value === '' ? undefined : Number(this.displaySelect.value);
+    try {
+      await this.presenter.present(index);
+    } catch (err) {
+      this.setMessage(
+        `Could not go full screen: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  /**
+   * Ask for the list of displays (Window Management API, which prompts for
+   * permission) and default to an external one. Kept separate from Present
+   * because answering the prompt would use up the click that full screen
+   * needs.
+   */
+  private async chooseDisplay(): Promise<void> {
+    const displays = await this.presenter.displays();
+    if (displays.length < 2) {
+      this.setMessage(
+        displays.length === 0
+          ? 'Could not list displays (permission denied or not supported).'
+          : 'Only one display is connected.',
+      );
+      return;
+    }
+    const pick = pickPresentationScreen(displays);
+    this.displaySelect.replaceChildren(
+      ...displays.map((d) => {
+        const opt = document.createElement('option');
+        opt.value = String(d.index);
+        opt.textContent = d.label;
+        opt.selected = d.index === pick;
+        return opt;
+      }),
+    );
+    showControl(this.displaySelect, true);
+    this.chooseDisplayButton.hidden = true;
   }
 
   private toggleLock(): void {

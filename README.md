@@ -18,6 +18,27 @@ No software, cables or pairing on the device being shared.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the technical design.
 
+## Using it
+
+1. Open the app on the device connected to the projector and press
+   **Start camera**.
+2. Point the camera at the screen to share. The screen is outlined once it is
+   found, and the corners lock when they are steady.
+3. If the outline is wrong, drag the corner handles (a magnifier helps you
+   place them) or press **Tap corners** and tap the four corners.
+4. Press **Present** (or F) for full screen. Double-click or press Esc to exit.
+
+| Key        | Action                                         |
+| ---------- | ---------------------------------------------- |
+| F          | Full screen on/off                             |
+| L          | Lock or unlock the corners                     |
+| D          | Show every detection candidate (debugging)     |
+| Arrow keys | Nudge the focused corner handle (Shift: 10 px) |
+| Esc        | Leave full screen, or cancel tapping corners   |
+
+In desktop Chrome with several displays, **Choose display…** picks which one
+to present on.
+
 ## Status
 
 Early development. Progress is tracked in
