@@ -1,5 +1,5 @@
 import type { Quad } from '../geometry/homography';
-import { isConvex } from '../geometry/quad';
+import { isConvex, orderCorners } from '../geometry/quad';
 import { brightComponents, type Component } from './components';
 import { boxBlur, histogram, otsuThreshold, sumInPolygon, type GrayImage } from './image';
 import {
@@ -225,16 +225,6 @@ function refineCorners(rough: readonly Pt[], boundary: ReadonlyArray<Pt>): Pt[] 
     const limit = 0.15 * Math.min(prev.len, next.len);
     return Math.hypot(p[0] - corner[0], p[1] - corner[1]) < limit ? p : corner;
   });
-}
-
-/** Rotate corners (already clockwise on screen) so the top-left comes first. */
-export function orderCorners(pts: readonly Pt[]): Quad {
-  const cw = signedArea(pts) >= 0 ? [...pts] : [...pts].reverse();
-  let start = 0;
-  for (let i = 1; i < 4; i++) {
-    if (cw[i]![0] + cw[i]![1] < cw[start]![0] + cw[start]![1]) start = i;
-  }
-  return [0, 1, 2, 3].map((k) => cw[(start + k) % 4]!) as unknown as Quad;
 }
 
 function anglesReasonable(quad: Quad): boolean {

@@ -171,3 +171,46 @@ button:hover {
 .status.searching {
   color: #db6;
 }
+
+.corner-handle {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  margin: -14px 0 0 -14px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid rgb(80 160 255);
+  background: rgb(80 160 255 / 0.25);
+  cursor: grab;
+  touch-action: none;
+  z-index: 2;
+}
+
+.corner-handle:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.corner-handle.dragging {
+  cursor: grabbing;
+  background: rgb(80 160 255 / 0.5);
+}
+
+.frame.tapping {
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.frame.tapping .corner-handle {
+  display: none;
+}
+
+.frame > canvas.loupe {
+  inset: auto;
+  width: 120px;
+  height: 120px;
+  border: 2px solid rgb(80 160 255);
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 3;
+}

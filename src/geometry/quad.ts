@@ -55,3 +55,31 @@ export function parseQuad(text: string | null): Quad | null {
   ];
   return isConvex(q) ? q : null;
 }
+
+/** Signed shoelace area; positive for TL→TR→BR→BL order (y pointing down). */
+export function quadArea(quad: ReadonlyArray<Point>): number {
+  let s = 0;
+  for (let i = 0; i < quad.length; i++) {
+    const a = quad[i]!;
+    const b = quad[(i + 1) % quad.length]!;
+    s += a[0] * b[1] - b[0] * a[1];
+  }
+  return s / 2;
+}
+
+/**
+ * Order four corners as TL, TR, BR, BL: sort them around their centroid
+ * (clockwise on screen), then start from the one nearest the top-left.
+ */
+export function orderCorners(pts: ReadonlyArray<Point>): Quad {
+  const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length;
+  const cy = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+  const cw = [...pts].sort(
+    (a, b) => Math.atan2(a[1] - cy, a[0] - cx) - Math.atan2(b[1] - cy, b[0] - cx),
+  );
+  let start = 0;
+  for (let i = 1; i < 4; i++) {
+    if (cw[i]![0] + cw[i]![1] < cw[start]![0] + cw[start]![1]) start = i;
+  }
+  return [0, 1, 2, 3].map((k) => cw[(start + k) % 4]!) as unknown as Quad;
+}

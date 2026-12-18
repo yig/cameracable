@@ -4,6 +4,7 @@ import { parseQuad } from '../geometry/quad';
 import { DetectorClient } from '../detect/client';
 import type { DetectResponse } from '../detect/protocol';
 import { Renderer } from '../gl/renderer';
+import { CornerEditor } from '../ui/corner-editor';
 import { byId, showControl } from './dom';
 import { RateMeter, runFrameLoop } from './loop';
 
@@ -34,12 +35,29 @@ export class App {
   private readonly autoDetect = byId<HTMLInputElement>('auto-detect');
   private readonly detectStatus = byId<HTMLSpanElement>('detect-status');
   private readonly candidatesLayer = byId<SVGGElement & HTMLElement>('candidates');
+  private readonly tapButton = byId<HTMLButtonElement>('tap-corners');
+  private readonly editor: CornerEditor;
+  private manual = false;
   private detector: DetectorClient | null = null;
   private detected = false;
   private quad: Quad = UNIT_SQUARE;
 
   constructor() {
     this.camera = new Camera(byId<HTMLVideoElement>('video'));
+    this.editor = new CornerEditor(
+      this.cameraFrame,
+      this.camera.video,
+      (quad) => this.onManualEdit(quad),
+      (n) => this.onTapProgress(n),
+    );
+    this.tapButton.addEventListener('click', () => {
+      if (this.editor.isTapping) {
+        this.editor.cancelTapping();
+        this.onTapProgress(-1);
+      } else {
+        this.editor.startTapping();
+      }
+    });
     this.startButton.addEventListener('click', () => void this.startCamera());
     this.cameraSelect.addEventListener(
       'change',
@@ -61,11 +79,15 @@ export class App {
     const urlQuad = parseQuad(new URLSearchParams(location.search).get('corners'));
     if (urlQuad) {
       this.autoDetect.checked = false;
+      this.manual = true;
       this.setQuad(urlQuad);
     } else {
       this.setQuad(UNIT_SQUARE);
     }
-    this.autoDetect.addEventListener('change', () => this.updateDetectStatus());
+    this.autoDetect.addEventListener('change', () => {
+      if (this.autoDetect.checked) this.manual = false;
+      this.updateDetectStatus();
+    });
     document.addEventListener('keydown', (e) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
       if (e.key === 'd' || e.key === 'D')
@@ -75,6 +97,7 @@ export class App {
 
   setQuad(quad: Quad): void {
     this.quad = quad;
+    this.editor.setQuad(quad);
     this.outline.setAttribute('points', quad.map(([x, y]) => `${x},${y}`).join(' '));
   }
 
@@ -121,6 +144,25 @@ export class App {
     });
   }
 
+  /** The user dragged a handle or tapped corners: stop auto-detection. */
+  private onManualEdit(quad: Quad): void {
+    this.manual = true;
+    this.autoDetect.checked = false;
+    this.quad = quad;
+    this.outline.setAttribute('points', quad.map(([x, y]) => `${x},${y}`).join(' '));
+    this.updateDetectStatus();
+  }
+
+  private onTapProgress(tapped: number): void {
+    if (tapped < 0 || tapped >= 4) {
+      this.tapButton.textContent = 'Tap corners';
+      this.setMessage('');
+    } else {
+      this.tapButton.textContent = 'Cancel tapping';
+      this.setMessage(`Tap the screen’s four corners in the camera view (${tapped} of 4).`);
+    }
+  }
+
   private onDetection(r: DetectResponse): void {
     this.candidatesLayer.replaceChildren(
       ...r.candidates.map((c) => {
@@ -137,7 +179,7 @@ export class App {
 
   private updateDetectStatus(confidence = 0): void {
     if (!this.autoDetect.checked) {
-      this.detectStatus.textContent = '';
+      this.detectStatus.textContent = this.manual ? '· corners set by hand' : '';
       this.detectStatus.className = 'status';
     } else if (this.detected) {
       this.detectStatus.textContent = `· screen found (${Math.round(confidence * 100)}%)`;
