@@ -2,6 +2,7 @@ import { squareToQuad, type Quad } from '../geometry/homography';
 import { fitRect, outputSize } from '../geometry/layout';
 import { averageSides, roughAspect, toPixels } from '../geometry/quad';
 import { NO_CORRECTION, type ColorCorrection } from '../quality/color';
+import { FLAT_FIELD, type FieldCoeffs } from '../quality/flatfield';
 import { Pass } from './pass';
 import colorSource from './shaders/color.frag.glsl?raw';
 import copySource from './shaders/copy.frag.glsl?raw';
@@ -21,14 +22,11 @@ export interface Frame {
   aspect?: number;
 }
 
-/** Smooth brightness falloff across the screen: 6 polynomial coefficients. */
-export type FlatField = readonly [number, number, number, number, number, number];
-export const FLAT: FlatField = [1, 0, 0, 0, 0, 0];
-
 export interface Enhancement {
   enabled: boolean;
   color: ColorCorrection;
-  field: FlatField;
+  /** Smooth brightness falloff across the screen (divided out). */
+  field: FieldCoeffs;
 }
 
 /**
@@ -50,7 +48,7 @@ export class Renderer {
   private readonly maxOutput: number;
   /** Aspect ratio of the last rendered output. */
   aspect = 16 / 9;
-  enhancement: Enhancement = { enabled: true, color: NO_CORRECTION, field: FLAT };
+  enhancement: Enhancement = { enabled: true, color: NO_CORRECTION, field: FLAT_FIELD };
 
   constructor(readonly canvas: HTMLCanvasElement) {
     const gl = canvas.getContext('webgl2', {

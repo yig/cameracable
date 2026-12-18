@@ -235,7 +235,7 @@ export class App {
       renderer.enhancement = {
         enabled: this.enhanceToggle.checked,
         color: this.enhancer.color,
-        field: renderer.enhancement.field,
+        field: this.enhancer.field,
       };
       if (!renderer.render(frame)) return;
       this.updateStats(renderer);
