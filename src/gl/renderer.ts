@@ -4,6 +4,7 @@ import { averageSides, roughAspect, toPixels } from '../geometry/quad';
 import { NO_CORRECTION, type ColorCorrection } from '../quality/color';
 import { FLAT_FIELD, type FieldCoeffs } from '../quality/flatfield';
 import { Pass } from './pass';
+import chromaSource from './shaders/chroma.frag.glsl?raw';
 import colorSource from './shaders/color.frag.glsl?raw';
 import copySource from './shaders/copy.frag.glsl?raw';
 import presentSource from './shaders/present.frag.glsl?raw';
@@ -24,6 +25,8 @@ export interface Frame {
 
 export interface Enhancement {
   enabled: boolean;
+  /** Colour-moiré suppression, 0 (off) to 1. */
+  descreen: number;
   color: ColorCorrection;
   /** Smooth brightness falloff across the screen (divided out). */
   field: FieldCoeffs;
@@ -40,6 +43,9 @@ export class Renderer {
   private readonly video: VideoTexture;
   private readonly warped: RenderTarget;
   private readonly corrected: RenderTarget;
+  private readonly chromaA: RenderTarget;
+  private readonly chromaB: RenderTarget;
+  private readonly chroma: Pass;
   private readonly stats: RenderTarget;
   private readonly warp: Pass;
   private readonly color: Pass;
@@ -48,7 +54,12 @@ export class Renderer {
   private readonly maxOutput: number;
   /** Aspect ratio of the last rendered output. */
   aspect = 16 / 9;
-  enhancement: Enhancement = { enabled: true, color: NO_CORRECTION, field: FLAT_FIELD };
+  enhancement: Enhancement = {
+    enabled: true,
+    descreen: 1,
+    color: NO_CORRECTION,
+    field: FLAT_FIELD,
+  };
 
   constructor(readonly canvas: HTMLCanvasElement) {
     const gl = canvas.getContext('webgl2', {
@@ -63,6 +74,9 @@ export class Renderer {
     this.video = new VideoTexture(gl);
     this.warped = new RenderTarget(gl, true);
     this.corrected = new RenderTarget(gl, true);
+    this.chromaA = new RenderTarget(gl);
+    this.chromaB = new RenderTarget(gl);
+    this.chroma = new Pass(gl, chromaSource, 'chroma');
     this.stats = new RenderTarget(gl);
     this.warp = new Pass(gl, warpSource, 'warp');
     this.color = new Pass(gl, colorSource, 'color');
@@ -97,9 +111,28 @@ export class Renderer {
     let output = this.warped;
     const e = this.enhancement;
     if (e.enabled) {
+      let colorInput = this.warped;
+      if (e.descreen > 0) {
+        // Tap spacing grows with the output so the filter spans a similar
+        // fraction of the screen at any resolution.
+        const tap = Math.max(1, size.width / 640);
+        this.chromaA.resize(size.width, size.height);
+        this.chromaB.resize(size.width, size.height);
+        this.chroma.run(this.chromaA, (p) => {
+          p.texture('uImage', this.warped.texture);
+          p.vec2('uStep', tap / size.width, 0);
+          p.float('uStrength', e.descreen);
+        });
+        this.chroma.run(this.chromaB, (p) => {
+          p.texture('uImage', this.chromaA.texture);
+          p.vec2('uStep', 0, tap / size.height);
+          p.float('uStrength', e.descreen);
+        });
+        colorInput = this.chromaB;
+      }
       this.corrected.resize(size.width, size.height);
       this.color.run(this.corrected, (p) => {
-        p.texture('uImage', this.warped.texture);
+        p.texture('uImage', colorInput.texture);
         p.vec3('uGains', ...e.color.gains);
         p.float('uBlack', e.color.black);
         p.float('uWhite', e.color.white);
@@ -147,8 +180,10 @@ export class Renderer {
   }
 
   dispose(): void {
-    for (const p of [this.warp, this.color, this.copy, this.present]) p.dispose();
-    for (const t of [this.warped, this.corrected, this.stats]) t.dispose();
+    for (const p of [this.warp, this.chroma, this.color, this.copy, this.present]) p.dispose();
+    for (const t of [this.warped, this.chromaA, this.chromaB, this.corrected, this.stats]) {
+      t.dispose();
+    }
     this.video.dispose();
   }
 }
