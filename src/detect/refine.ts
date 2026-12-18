@@ -82,10 +82,10 @@ export function refineQuad(
 }
 
 /**
- * Sub-pixel edge locations along side a→b: for each sample, the strongest
- * brightness step across the side (parabola-fitted gradient peak).
- * All steps are required to have the same sign as the majority, so content
- * edges inside the screen are not mistaken for the screen's border.
+ * Sub-pixel edge locations along side a→b: for each sample, the outermost
+ * strong brightness step across the side (parabola-fitted gradient peak),
+ * of the polarity that dominates along the side, so content edges inside
+ * the screen are not mistaken for its border.
  */
 function edgePoints(img: GrayImage, a: Pt, b: Pt, centre: Pt, o: RefineOptions): Pt[] {
   const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -105,7 +105,11 @@ function edgePoints(img: GrayImage, a: Pt, b: Pt, centre: Pt, o: RefineOptions):
   const step = 0.5;
   const n = Math.round((2 * o.searchRadius) / step) + 1;
   const profile = new Float32Array(n);
-  const found: Array<{ p: Pt; sign: number; strength: number }> = [];
+  const grad = new Float32Array(n);
+  // Per sample: the outermost strong step of each sign. Inner edges of the
+  // same sign (e.g. where a title bar meets the slide) can be stronger than
+  // the border itself, but the border is always the last step before the room.
+  const found: Array<{ pos: Pt | null; neg: Pt | null; posMax: number; negMax: number }> = [];
   for (let k = 0; k < o.samplesPerSide; k++) {
     const t = 0.08 + (0.84 * (k + 0.5)) / o.samplesPerSide;
     const px = a[0] + t * (b[0] - a[0]);
@@ -114,28 +118,35 @@ function edgePoints(img: GrayImage, a: Pt, b: Pt, centre: Pt, o: RefineOptions):
       const s = -o.searchRadius + j * step;
       profile[j] = bilinear(img, px + s * nx, py + s * ny);
     }
-    // Central-difference gradient; find its extreme.
-    let best = 0;
-    let bestJ = -1;
+    let posMax = 0;
+    let negMax = 0;
     for (let j = 1; j < n - 1; j++) {
-      const g = profile[j + 1]! - profile[j - 1]!;
-      if (Math.abs(g) > Math.abs(best)) {
-        best = g;
-        bestJ = j;
-      }
+      grad[j] = profile[j + 1]! - profile[j - 1]!;
+      posMax = Math.max(posMax, grad[j]!);
+      negMax = Math.max(negMax, -grad[j]!);
     }
-    if (bestJ < 2 || bestJ > n - 3 || Math.abs(best) < 6) continue;
-    const g0 = Math.abs(profile[bestJ]! - profile[bestJ - 2]!);
-    const g1 = Math.abs(best);
-    const g2 = Math.abs(profile[bestJ + 2]! - profile[bestJ]!);
-    const den = g0 - 2 * g1 + g2;
-    const offset = den !== 0 ? Math.max(-0.5, Math.min(0.5, (0.5 * (g0 - g2)) / den)) : 0;
-    const s = -o.searchRadius + (bestJ + offset) * step;
-    found.push({ p: [px + s * nx, py + s * ny], sign: Math.sign(best), strength: Math.abs(best) });
+    const locate = (sign: number, max: number): Pt | null => {
+      if (max < 6) return null;
+      // Scan from the outside in for the first local extremum ≥ 20% of the max.
+      for (let j = n - 3; j >= 2; j--) {
+        const g = sign * grad[j]!;
+        if (g >= Math.max(6, 0.2 * max) && g >= sign * grad[j - 1]! && g >= sign * grad[j + 1]!) {
+          const g0 = sign * grad[j - 1]!;
+          const g2 = sign * grad[j + 1]!;
+          const den = g0 - 2 * g + g2;
+          const offset = den !== 0 ? Math.max(-0.5, Math.min(0.5, (0.5 * (g0 - g2)) / den)) : 0;
+          const s = -o.searchRadius + (j + offset) * step;
+          return [px + s * nx, py + s * ny];
+        }
+      }
+      return null;
+    };
+    found.push({ pos: locate(1, posMax), neg: locate(-1, negMax), posMax, negMax });
   }
-  const pos = found.filter((f) => f.sign > 0).length;
-  const sign = pos * 2 >= found.length ? 1 : -1;
-  return found.filter((f) => f.sign === sign).map((f) => f.p);
+  // The border's polarity is the one that dominates along this side.
+  const posVotes = found.filter((f) => f.posMax > f.negMax).length;
+  const usePos = posVotes * 2 >= found.length;
+  return found.map((f) => (usePos ? f.pos : f.neg)).filter((p): p is Pt => p !== null);
 }
 
 /** Line fit that drops outliers (beyond 2.5× the median residual) and refits. */

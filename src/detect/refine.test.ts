@@ -50,6 +50,20 @@ describe('refineQuad', () => {
     expect(cornerError(r.quad, truth)).toBeLessThan(0.4);
   });
 
+  it('locks onto the screen border, not a stronger edge of a title bar', () => {
+    // Mid-gray title bar along the top: a weak step at the border, a strong
+    // step of the same sign where the bar meets the white slide.
+    const img = renderScene({
+      width: W,
+      height: H,
+      screen: truth,
+      content: [[0, 0, 1, 0.025]],
+      contentLevel: 70,
+    });
+    const r = refineQuad(img, perturb(truth, 3, 11))!;
+    expect(cornerError(r.quad, truth)).toBeLessThan(0.4);
+  });
+
   it('finds the true corners of a rounded screen', () => {
     const img = renderScene({ width: W, height: H, screen: truth, cornerRadius: 0.06 });
     const r = refineQuad(img, perturb(truth, 3, 9))!;
