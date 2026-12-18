@@ -1,6 +1,7 @@
 import { Camera, type TrackInfo } from '../capture/camera';
 import { UNIT_SQUARE, type Quad } from '../geometry/homography';
-import { parseQuad } from '../geometry/quad';
+import { COMMON_RATIOS, estimateAspect, snapAspect } from '../geometry/aspect';
+import { parseQuad, toPixels } from '../geometry/quad';
 import { DetectorClient } from '../detect/client';
 import type { DetectResponse } from '../detect/protocol';
 import { Renderer } from '../gl/renderer';
@@ -45,6 +46,9 @@ export class App {
   private readonly tracker = new Tracker();
   private readonly lockButton = byId<HTMLButtonElement>('lock-corners');
   private lastConfidence = 0;
+  private readonly aspectSelect = byId<HTMLSelectElement>('aspect-select');
+  /** Measured width / height of the screen (before snapping). */
+  private measuredAspect = 16 / 9;
   /** Edge-fit residual of the last refinement (pixels), if any. */
   private refined: number | null = null;
   private readonly presentButton = byId<HTMLButtonElement>('present');
@@ -69,6 +73,18 @@ export class App {
     this.chooseDisplayButton.hidden = !Presenter.canChooseDisplay;
     this.chooseDisplayButton.addEventListener('click', () => void this.chooseDisplay());
     this.lockButton.addEventListener('click', () => this.toggleLock());
+    this.aspectSelect.replaceChildren(
+      ...[
+        ['auto', 'Auto'],
+        ['measured', 'As measured'],
+        ...COMMON_RATIOS.map((r) => [String(r.value), r.label]),
+      ].map(([value, label]) => {
+        const opt = document.createElement('option');
+        opt.value = value!;
+        opt.textContent = label!;
+        return opt;
+      }),
+    );
     this.tapButton.addEventListener('click', () => {
       if (this.editor.isTapping) {
         this.editor.cancelTapping();
@@ -141,6 +157,37 @@ export class App {
     this.quad = quad;
     this.editor.setQuad(quad);
     this.outline.setAttribute('points', quad.map(([x, y]) => `${x},${y}`).join(' '));
+    this.updateAspect();
+  }
+
+  /** Re-estimate the screen's shape from the corners (perspective-correct). */
+  private updateAspect(): void {
+    const v = this.camera.video;
+    if (v.videoWidth === 0) return;
+    const e = estimateAspect(
+      toPixels(this.quad, v.videoWidth, v.videoHeight),
+      v.videoWidth,
+      v.videoHeight,
+    );
+    if (!e) return;
+    this.measuredAspect = e.aspect;
+    const auto = this.aspectSelect.querySelector<HTMLOptionElement>('option[value="auto"]');
+    if (auto) {
+      const snap = snapAspect(e.aspect);
+      auto.textContent = `Auto (${snap.label ?? e.aspect.toFixed(2)})`;
+    }
+  }
+
+  /** Output aspect ratio from the Shape menu. */
+  private outputAspect(): number {
+    const choice = this.aspectSelect.value;
+    const m = this.measuredAspect;
+    if (choice === 'auto') return snapAspect(m).value;
+    if (choice === 'measured') return m;
+    const ratio = Number(choice);
+    if (!Number.isFinite(ratio) || ratio <= 0) return m;
+    // Fixed ratios follow the measured orientation (a phone held upright).
+    return m < 1 ? 1 / ratio : ratio;
   }
 
   async startCamera(deviceId?: string): Promise<void> {
@@ -152,6 +199,7 @@ export class App {
       await this.populateCameras();
       this.lockAuto.checked = false;
       this.updateTrackInfo(info);
+      this.updateAspect();
       this.startRendering();
       void this.keepAwake.enable();
     } catch (err) {
@@ -179,7 +227,8 @@ export class App {
         this.detector.maybeDetect(this.camera.video, this.tracker.quad);
       }
       if (renderer.isContextLost) return;
-      if (!renderer.render({ video: this.camera.video, quad: this.quad })) return;
+      const frame = { video: this.camera.video, quad: this.quad, aspect: this.outputAspect() };
+      if (!renderer.render(frame)) return;
       if (renderer.aspect !== lastAspect) {
         lastAspect = renderer.aspect;
         this.outputFrame.style.aspectRatio = String(lastAspect);
