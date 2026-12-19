@@ -118,9 +118,15 @@ detection-size frames ten times a second and keeps their per-pixel minimum
 and maximum (`BlinkAccumulator`). Their difference is bright exactly where
 the screen is, whatever else in view is bright, so the ordinary detector
 finds it on the difference image. The corners are locked and, on the next
-frame in the white phase, refined at full resolution. The accumulator
-restarts every few cycles so a bumped camera does not smear it, and gives up
-after 20 s. (Issue #15.)
+frame in the white phase, refined at full resolution. On a later white
+frame the enhancer is **colour-calibrated** (`Enhancer.calibrate`): flat
+field and white balance are measured from the plain white screen and then
+held fixed, while only the black level keeps following the content. Without
+calibration they are re-estimated from whatever the screen shows, which
+fails on content with little white. The calibration is dropped when the
+locked corners move or are unlocked. The accumulator restarts every few
+cycles so a bumped camera does not smear it, and gives up after 20 s.
+(Issues #15, #27.)
 
 ### Evaluation (`eval/`)
 

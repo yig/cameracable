@@ -18,9 +18,11 @@ const terms = (u: number, v: number): number[] => [1, u, v, u * u, u * v, v * v]
  * dividing by it lifts dim regions to match the brightest.
  *
  * Returns FLAT_FIELD when the background does not cover all four quadrants
- * well enough to extrapolate safely.
+ * well enough to extrapolate safely, or when the fit falls below `minRatio`
+ * of its maximum anywhere (more falloff than content-based fits can be
+ * trusted with; a known white frame can allow more).
  */
-export function fitFlatField(img: RgbImage): FieldCoeffs {
+export function fitFlatField(img: RgbImage, minRatio = 0.35): FieldCoeffs {
   const { width: w, height: h } = img;
   const n = w * h;
   if (w < 8 || h < 8) return FLAT_FIELD;
@@ -71,7 +73,7 @@ export function fitFlatField(img: RgbImage): FieldCoeffs {
       min = Math.min(min, f);
     }
   }
-  if (!(max > 0) || min / max < 0.35) return FLAT_FIELD;
+  if (!(max > 0) || min / max < minRatio) return FLAT_FIELD;
   return coeffs.map((c) => c / max) as unknown as FieldCoeffs;
 }
 

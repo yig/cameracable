@@ -59,8 +59,19 @@ export class App {
     calibration: Calibration;
     canvas: HTMLCanvasElement;
     lastFrame: number;
-    /** Once found: corners (detection pixels) and the white phase's brightness. */
-    found: { quad: Quad; bright: number } | null;
+    /**
+     * Once found: corners (detection pixels), the white phase's brightness,
+     * and what is left to do: refine the corners on a white frame, then
+     * measure colour on another one (`whiteFrames` in a row, since the
+     * renderer's last frame must be white too).
+     */
+    found: {
+      quad: Quad;
+      bright: number;
+      stage: 'refine' | 'refining' | 'color';
+      whiteFrames: number;
+      since: number;
+    } | null;
   } | null = null;
   private readonly tracker = new Tracker();
   private readonly lockButton = byId<HTMLButtonElement>('lock-corners');
@@ -324,7 +335,12 @@ export class App {
     if (!this.autoDetect.checked) return;
     const wasLocked = this.tracker.isLocked();
     const quad = this.tracker.update(r.quad, r.confidence, performance.now() / 1000);
-    if (quad && quad !== this.quad) this.setQuad(quad);
+    if (quad && quad !== this.quad) {
+      // Locked corners only move when the camera or screen moved: a colour
+      // calibration no longer applies.
+      if (wasLocked && this.enhancer.calibrated && !this.calibrating) this.enhancer.reset();
+      this.setQuad(quad);
+    }
     if (!wasLocked && this.tracker.isLocked()) {
       this.refined = null;
       void this.refineCorners();
@@ -448,12 +464,27 @@ export class App {
     const frame = grabFrame(c.canvas, this.camera.video, DETECT_WIDTH_PX);
     if (!frame) return;
     const gray = rgbaToGray(new Uint8Array(frame.rgba), frame.width, frame.height);
-    if (c.found) {
-      // Refine on a frame where the screen is white, then we are done.
-      if (!isWhitePhase(gray, c.found.quad, c.found.bright)) return;
-      this.endCalibration('Calibrated: the screen’s corners are locked.');
-      this.refined = null;
-      void this.refineCorners();
+    const f = c.found;
+    if (f) {
+      const white = isWhitePhase(gray, f.quad, f.bright);
+      if (f.stage === 'refine' && white) {
+        // Refine the corners on a frame where the screen is white.
+        f.stage = 'refining';
+        this.refined = null;
+        void this.refineCorners().finally(() => {
+          f.stage = 'color';
+          f.since = performance.now();
+        });
+      } else if (f.stage === 'color') {
+        // Then measure flat field and white balance from the white screen.
+        f.whiteFrames = white ? f.whiteFrames + 1 : 0;
+        const stats = f.whiteFrames >= 2 ? this.renderer?.readStats() : null;
+        if (stats && this.enhancer.calibrate(stats.rgba, stats.width, stats.height)) {
+          this.endCalibration('Calibrated: corners locked, colour and brightness measured.');
+        } else if (stats || now - f.since > 5000) {
+          this.endCalibration('Calibrated: corners locked (colour could not be measured).');
+        }
+      }
       return;
     }
     const step = c.calibration.add(gray, now / 1000);
@@ -472,7 +503,14 @@ export class App {
       this.tracker.set(quad);
       this.setQuad(quad);
       this.updateDetectStatus();
-      c.found = { quad: step.quad, bright: brightestMean(c.calibration, step.quad) };
+      c.found = {
+        quad: step.quad,
+        bright: brightestMean(c.calibration, step.quad),
+        stage: 'refine',
+        whiteFrames: 0,
+        since: now,
+      };
+      this.enhancer.reset();
       this.setMessage('Found the screen. Fitting its edges…');
     }
   }
@@ -512,6 +550,7 @@ export class App {
   private toggleLock(): void {
     if (this.tracker.state === 'locked') {
       this.tracker.unlock();
+      this.enhancer.reset();
       if (!this.autoDetect.checked) {
         this.autoDetect.checked = true;
         this.manual = false;
