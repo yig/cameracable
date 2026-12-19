@@ -259,13 +259,28 @@ Statistics that span the whole image (white point, brightness model) change
 slowly, so twice a second the renderer draws its mipmapped warped image into a
 128 px wide target and reads that back; `src/quality/` turns it into
 correction parameters (in linear light) that ease towards each new estimate.
-The color pass applies them every frame. White is the mean colour of the
-brightest tenth of the pixels the camera did not clip. Clipping is judged on
-the camera's bytes, not on the flattened image, where the flat field lifts
-unclipped background above 1. The black level only removes haze: the
-darkest pixels minus 15% of white, since slide text is often dark grey and
-the 128 px image blurs text into grey anyway. `npm run eval:real` scores
-colour against the real photos (mean ΔE). Mipmaps on the warped and corrected
+The color pass applies them every frame. Besides the average of each
+block, the readback has a min and a max filter (the `extremes` pass): the
+darkest and brightest pixel of each block, chosen by luma and kept whole so
+channels from different pixels are never mixed, plus a flag for blocks with
+a clipped channel. The estimate works roughly like a camera:
+
+- **White balance:** the colour of the brightest tenth of the averaged
+  blocks the camera did not clip (clipping judged on the camera's bytes,
+  since the flat field lifts unclipped background above 1). The cast is
+  trusted only where real light sources put it: anywhere along the
+  blue–orange Planckian locus, but only a little towards green or magenta;
+  further out the bright content is probably coloured and is left alone.
+- **Highlights:** after the gains each channel is capped at the camera's
+  clip level, so clipped highlights come out neutral, as in raw converters.
+- **Levels:** white is the brightest tenth of the max-filtered blocks, so
+  text-filled areas count as background, not grey. Black removes haze: the
+  darkest min-filtered pixels (real text strokes, not text blurred into
+  grey) minus 3% of white, since dark text is often dark grey rather than
+  black.
+
+`npm run eval:real` scores colour (mean ΔE) and tone (L* histograms)
+against the real photos. Mipmaps on the warped and corrected
 images also anti-alias the preview when it is drawn smaller than the output. That is the main thing WebGPU compute would
 improve, along with FFT moiré filtering and ML inference.
 

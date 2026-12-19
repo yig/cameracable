@@ -1,7 +1,8 @@
 #version 300 es
 // Colour correction in linear light:
-//   1. divide by the screen's smooth brightness falloff (flat field),
-//   2. per-channel white-balance gains,
+//   1. per-channel white-balance gains, capped at the camera's clip level
+//      (1) so clipped highlights come out neutral, as raw converters do,
+//   2. divide by the screen's smooth brightness falloff (flat field),
 //   3. levels: map [black, white] to [0, 1].
 precision highp float;
 
@@ -29,8 +30,9 @@ void main() {
   float v = vUv.y;
   float field = uField[0] + uField[1] * u + uField[2] * v + uField[3] * u * u + uField[4] * u * v +
                 uField[5] * v * v;
+  // Gains are at least 1, so this caps exactly the channels pushed past clip.
+  c = min(c * uGains, vec3(1.0));
   c /= clamp(field, 0.3, 1.5);
-  c *= uGains;
   c = (c - uBlack) / max(uWhite - uBlack, 1e-3);
   outColor = vec4(toSrgb(clamp(c, 0.0, 1.0)), 1.0);
 }

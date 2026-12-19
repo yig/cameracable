@@ -12,7 +12,11 @@ Compare settings with each other, not with an absolute target.
 
 Colour is scored separately: mean CIE76 ΔE between the shown image and the
 truth, both shrunk 16× (so alignment error hardly matters), with no fitting.
-It shows whether white balance and levels match the real screen.
+It shows whether white balance and levels match the real screen. Shrinking
+blurs text into the background, so tone is scored too: the mean difference
+in L* between the brightness histograms (1st to 99th percentile) of the
+shown image and the truth. It needs no alignment and sees whether text is
+as dark and background as light as on the real screen.
 
 Usage: uv run eval/replay/score.py"""
 import json, os
@@ -68,6 +72,16 @@ def lab(im):
 def delta_e(shown, truth):
     size = (max(1, shown.width // 16), max(1, shown.height // 16))
     return float(np.linalg.norm(lab(shown.resize(size, Image.BOX)) - lab(truth.resize(size, Image.BOX)), axis=-1).mean())
+
+
+def lstar(im):
+    y = srgb_to_linear(np.asarray(im.convert('RGB'), np.float64) / 255) @ np.array([0.2126, 0.7152, 0.0722])
+    return np.where(y > 0.008856, 116 * np.cbrt(y) - 16, 903.3 * y)
+
+
+def tone_error(shown, truth):
+    q = np.linspace(0.01, 0.99, 99)
+    return float(np.abs(np.quantile(lstar(shown), q) - np.quantile(lstar(truth), q)).mean())
 
 
 def font(size, bold=False):
@@ -128,7 +142,7 @@ report = json.load(open(os.path.join(OUT, 'results.json')))
 lines = ['# Real-photo replay', '', f"Projector size {report['size'][0]}×{report['size'][1]}, browser {report['results'][0]['browser'] if report['results'] else '?'}.", '',
          'Luma PSNR (dB) and SSIM against the ground-truth screenshot, after per-tile alignment and a gain/offset fit. Higher is better; compare columns within a row.', '',
          '| photo | ' + ' | '.join(LABELS[t] for t in TAGS) + ' |', '|---|' + '---|' * len(TAGS)]
-colour = ['', '## Colour', '', 'Mean ΔE (CIE76) against the truth at 1/16 size, no fitting: white balance and levels. Lower is better; about 2 is barely visible.', '',
+colour = ['', '## Colour', '', 'Mean ΔE (CIE76) against the truth at 1/16 size, no fitting (white balance and levels), then tone: mean L* difference between the brightness histograms (text and background levels). Lower is better; about 2 is barely visible.', '',
           '| photo | ' + ' | '.join(LABELS[t] for t in TAGS) + ' |', '|---|' + '---|' * len(TAGS)]
 notes = []
 for r in report['results']:
@@ -155,10 +169,10 @@ for r in report['results']:
         a = np.clip(a * k[0] + k[1], 0, 1)
         psnr, sim = 10 * np.log10(1 / ((a - g) ** 2).mean()), ssim(a, g)
         shown = shot.crop(box)
-        de = delta_e(shown, truth_rgb)
+        de, tone = delta_e(shown, truth_rgb), tone_error(shown, truth_rgb)
         cells.append(f'{psnr:.2f} / {sim:.3f}')
-        des.append(f'{de:.1f}')
-        panels.append((LABELS[tag].capitalize(), f'PSNR {psnr:.2f} dB   SSIM {sim:.3f}   ΔE {de:.1f}', shown))
+        des.append(f'{de:.1f} / {tone:.1f}')
+        panels.append((LABELS[tag].capitalize(), f'PSNR {psnr:.2f} dB  SSIM {sim:.3f}  ΔE {de:.1f}  tone {tone:.1f}', shown))
     panels.append(('Ground truth', 'reference', truth_rgb))
     sheet(panels, panels[0][2], crop, os.path.join(OUT, f'{name}_compare.png'))
     lines.append(f'| {name} | ' + ' | '.join(cells) + ' |')

@@ -670,7 +670,7 @@ export class App {
     if (!this.enhanceToggle.checked || now - this.lastStats < 500) return;
     this.lastStats = now;
     const stats = renderer.readStats();
-    if (stats) this.enhancer.update(stats.rgba, stats.width, stats.height);
+    if (stats) this.enhancer.update(stats);
   }
 
   private stopRendering(): void {

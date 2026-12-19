@@ -3,12 +3,14 @@ import { fitRect, outputSize } from '../geometry/layout';
 import { averageSides, roughAspect, toPixels } from '../geometry/quad';
 import { NO_CORRECTION, type ColorCorrection } from '../quality/color';
 import { FLAT_FIELD, type FieldCoeffs } from '../quality/flatfield';
+import type { Stats } from '../quality/enhancer';
 import { Pass, type Viewport } from './pass';
 import chromaSource from './shaders/chroma.frag.glsl?raw';
 import sharpenSource from './shaders/sharpen.frag.glsl?raw';
 import { SuperResolution } from './super-resolution';
 import colorSource from './shaders/color.frag.glsl?raw';
 import copySource from './shaders/copy.frag.glsl?raw';
+import extremesSource from './shaders/extremes.frag.glsl?raw';
 import overlaySource from './shaders/overlay.frag.glsl?raw';
 import presentSource from './shaders/present.frag.glsl?raw';
 import temporalSource from './shaders/temporal.frag.glsl?raw';
@@ -77,6 +79,9 @@ export class Renderer {
   private historyValid = false;
   private lastHomography = '';
   private readonly stats: RenderTarget;
+  private readonly statsMin: RenderTarget;
+  private readonly statsMax: RenderTarget;
+  private readonly extremes: Pass;
   private readonly warp: Pass;
   private readonly color: Pass;
   private readonly copy: Pass;
@@ -130,6 +135,9 @@ export class Renderer {
     const float = gl.getExtension('EXT_color_buffer_float') !== null;
     this.history = [new RenderTarget(gl, false, float), new RenderTarget(gl, false, float)];
     this.stats = new RenderTarget(gl);
+    this.statsMin = new RenderTarget(gl);
+    this.statsMax = new RenderTarget(gl);
+    this.extremes = new Pass(gl, extremesSource, 'extremes');
     this.warp = new Pass(gl, warpSource, 'warp');
     this.color = new Pass(gl, colorSource, 'color');
     this.copy = new Pass(gl, copySource, 'copy');
@@ -289,18 +297,36 @@ export class Renderer {
   }
 
   /**
-   * A small (STATS_WIDTH wide) average-downsampled copy of the uncorrected
-   * straightened image, as RGBA bytes with row 0 at the top. Call after
-   * `render`; this stalls the GPU briefly, so use it at most a few times a
-   * second.
+   * Small (STATS_WIDTH wide) copies of the uncorrected straightened image, as
+   * RGBA bytes with row 0 at the top: `rgba` averages each block of pixels,
+   * `min` and `max` keep its darkest and brightest pixel (whole colours, so
+   * thin text and highlights survive), and `max` has alpha 255 where the
+   * block has a clipped channel. Call after `render`; this stalls the GPU
+   * briefly, so use it at most a few times a second.
    */
-  readStats(): { width: number; height: number; rgba: Uint8Array } | null {
+  readStats(): Stats | null {
     if (this.warped.width === 0) return null;
     const width = Math.min(STATS_WIDTH, this.warped.width);
     const height = Math.max(1, Math.round((width * this.warped.height) / this.warped.width));
     this.stats.resize(width, height);
     this.copy.run(this.stats, (p) => p.texture('uImage', this.warped.texture));
-    return { width, height, rgba: this.stats.read() };
+    const block = [this.warped.width / width, this.warped.height / height] as const;
+    const extreme = (target: RenderTarget, max: number) => {
+      target.resize(width, height);
+      this.extremes.run(target, (p) => {
+        p.texture('uImage', this.warped.texture);
+        p.float('uMax', max);
+        p.vec2('uBlock', block[0], block[1]);
+      });
+      return target.read();
+    };
+    return {
+      width,
+      height,
+      rgba: this.stats.read(),
+      min: extreme(this.statsMin, 0),
+      max: extreme(this.statsMax, 1),
+    };
   }
 
   /**
@@ -333,6 +359,7 @@ export class Renderer {
       this.color,
       this.sharpen,
       this.copy,
+      this.extremes,
       this.present,
       this.overlayPass,
     ]) {
@@ -346,6 +373,8 @@ export class Renderer {
       this.corrected,
       this.sharpened,
       this.stats,
+      this.statsMin,
+      this.statsMax,
     ]) {
       t.dispose();
     }

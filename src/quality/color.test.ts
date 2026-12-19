@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { applyCorrection, estimateColor, linearToSrgb, srgbToLinear, type RgbImage } from './color';
+import {
+  applyCorrection,
+  castTrust,
+  estimateColor,
+  linearToSrgb,
+  srgbToLinear,
+  type RgbImage,
+} from './color';
 
 /** A "slide": white background with dark text rows, seen through a cast. */
 function slide(cast: [number, number, number], exposure: number, black = 0.02): RgbImage {
@@ -61,9 +68,9 @@ describe('estimateColor', () => {
     // own clipping (the mask) says which pixels to distrust.
     const img = slide([1, 0.9, 0.75], 1.15);
     const none = new Uint8Array(img.width * img.height);
-    const c = estimateColor(img, none);
+    const c = estimateColor(img, { clipped: none });
     expect(c.gains[2] / c.gains[0]).toBeCloseTo(1 / 0.75, 1);
-    expect(estimateColor(img, none.fill(1)).gains).toEqual([1, 1, 1]);
+    expect(estimateColor(img, { clipped: none.fill(1) }).gains).toEqual([1, 1, 1]);
   });
 
   it('keeps dark grey text grey', () => {
@@ -89,5 +96,48 @@ describe('estimateColor', () => {
     for (let i = 0; i < 40; i++) data.fill(0.8, i * 3 * 20, i * 3 * 20 + 3);
     const c = estimateColor({ width: w, height: h, data });
     expect(c.black).toBeLessThanOrEqual(c.white * 0.35 + 1e-9);
+  });
+
+  it('takes black from the darkest pixels of each block when given them', () => {
+    // Averaged, the text is blurred grey; the min filter still sees its ink
+    // at 0.1 of white, lifted by haze.
+    const img = slide([1, 1, 1], 0.8, 0.3);
+    const dark = slide([1, 1, 1], 0.8, 0.12);
+    const c = estimateColor(img, { dark });
+    const ink = 0.12 * 0.8 + 0.06;
+    expect(c.black).toBeCloseTo(ink - 0.03 * c.white, 2);
+  });
+
+  it('takes the level of white from the brightest pixel of each block', () => {
+    const img = slide([1, 1, 1], 0.6);
+    const bright = slide([1, 1, 1], 0.8);
+    expect(estimateColor(img, { bright }).white).toBeGreaterThan(estimateColor(img).white + 0.1);
+  });
+});
+
+describe('castTrust', () => {
+  it('trusts casts along the light-source line, warm or cool', () => {
+    expect(castTrust(1, 0.85, 0.646)).toBe(1); // tungsten-like
+    expect(castTrust(0.6, 0.7, 1)).toBe(1); // a blue screen under warm light
+  });
+
+  it('trusts a little green or magenta, not a lot', () => {
+    expect(castTrust(0.85, 1, 0.85)).toBe(1);
+    expect(castTrust(0.6, 1, 0.6)).toBe(0);
+    expect(castTrust(1, 0.6, 1)).toBe(0);
+  });
+
+  it('does not trust strongly coloured content', () => {
+    expect(castTrust(1, 0.3, 0.2)).toBe(0); // red
+    expect(castTrust(1, 1, 0.1)).toBe(0); // yellow
+  });
+});
+
+describe('applyCorrection', () => {
+  it('turns a clipped highlight neutral', () => {
+    // Camera clipped green and blue; red alone was below the clip level.
+    const c = { gains: [1.8, 1.1, 1] as [number, number, number], black: 0, white: 1 };
+    const out = applyCorrection(c, [0.6, 1, 1]);
+    expect(Math.min(...out)).toBeGreaterThan(0.99);
   });
 });

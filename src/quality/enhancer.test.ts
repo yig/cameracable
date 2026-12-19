@@ -50,11 +50,11 @@ describe('Enhancer.calibrate', () => {
     const e = new Enhancer();
     e.calibrate(white, W, H);
     const before = { ...e.color };
-    for (let i = 0; i < 5; i++) e.update(darkSlide, W, H);
+    for (let i = 0; i < 5; i++) e.update({ width: W, height: H, rgba: darkSlide });
     expect(e.color.gains).toEqual(before.gains);
     expect(e.color.white).toBe(before.white);
     expect(e.color.black).toBe(0);
-    for (let i = 0; i < 10; i++) e.update(hazySlide, W, H);
+    for (let i = 0; i < 10; i++) e.update({ width: W, height: H, rgba: hazySlide });
     expect(e.color.black).toBeGreaterThan(0.05);
   });
 
