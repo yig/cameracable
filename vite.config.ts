@@ -19,8 +19,8 @@ function precachePlugin(): Plugin {
         ...Object.keys(bundle).filter((f) => f !== sw.fileName),
         ...readdirSync('public'),
       ].sort();
-      // index.html is emitted after this hook runs, so name it here.
-      const urls = [...new Set(['./', 'index.html', ...files])];
+      // The HTML pages are emitted after this hook runs, so name them here.
+      const urls = [...new Set(['./', 'index.html', 'calibrate.html', ...files])];
       const version = createHash('sha256').update(urls.join('\n')).digest('hex').slice(0, 12);
       sw.code = sw.code
         .replace('PRECACHE_MANIFEST', JSON.stringify(urls).replace(/'/g, "\\'"))
@@ -38,7 +38,7 @@ export default defineConfig(({ mode }) => ({
   build: {
     target: 'es2022',
     rollupOptions: {
-      input: { index: 'index.html', sw: 'src/pwa/sw.ts' },
+      input: { index: 'index.html', calibrate: 'calibrate.html', sw: 'src/pwa/sw.ts' },
       // The service worker needs a fixed name at the root to control the app.
       output: { entryFileNames: (c) => (c.name === 'sw' ? 'sw.js' : 'assets/[name]-[hash].js') },
     },

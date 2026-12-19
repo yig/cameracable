@@ -45,7 +45,7 @@ export class DetectorClient {
   /** Send the current frame if no detection is running and enough time has passed. */
   maybeDetect(video: HTMLVideoElement, previous: Quad | null, now = performance.now()): void {
     if (this.busy || now - this.lastSent < this.intervalMs) return;
-    const frame = grab(this.small, video, DETECT_WIDTH_PX);
+    const frame = grabFrame(this.small, video, DETECT_WIDTH_PX);
     if (!frame) return;
     this.busy = true;
     this.lastSent = now;
@@ -54,7 +54,7 @@ export class DetectorClient {
 
   /** Refine corners on a full-resolution frame (up to REFINE_MAX_WIDTH wide). */
   refine(video: HTMLVideoElement, quad: Quad): Promise<RefineResponse | null> {
-    const frame = grab(this.large, video, REFINE_MAX_WIDTH);
+    const frame = grabFrame(this.large, video, REFINE_MAX_WIDTH);
     if (!frame) return Promise.resolve(null);
     const id = this.nextId++;
     return new Promise((resolve) => {
@@ -72,8 +72,8 @@ export class DetectorClient {
   }
 }
 
-/** Draw the video into `canvas` at most `maxWidth` wide and read its pixels. */
-function grab(
+/** Draw the video into `canvas` at most `maxWidth` wide and read its RGBA pixels. */
+export function grabFrame(
   canvas: HTMLCanvasElement,
   video: HTMLVideoElement,
   maxWidth: number,

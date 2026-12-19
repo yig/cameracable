@@ -2,7 +2,10 @@ import { Camera, type TrackInfo } from '../capture/camera';
 import { UNIT_SQUARE, type Quad } from '../geometry/homography';
 import { COMMON_RATIOS, estimateAspect, snapAspect } from '../geometry/aspect';
 import { parseQuad, toPixels } from '../geometry/quad';
-import { DetectorClient } from '../detect/client';
+import { Calibration, brightestMean, isWhitePhase } from '../detect/calibration';
+import { DetectorClient, grabFrame } from '../detect/client';
+import { DETECT_WIDTH_PX } from '../detect/constants';
+import { rgbaToGray } from '../detect/image';
 import type { DetectResponse } from '../detect/protocol';
 import { Renderer } from '../gl/renderer';
 import { Tracker } from '../track/tracker';
@@ -45,6 +48,15 @@ export class App {
   private readonly editor: CornerEditor;
   private manual = false;
   private detector: DetectorClient | null = null;
+  private readonly calibrateButton = byId<HTMLButtonElement>('calibrate');
+  /** Set while looking for the calibration page on the shared screen. */
+  private calibrating: {
+    calibration: Calibration;
+    canvas: HTMLCanvasElement;
+    lastFrame: number;
+    /** Once found: corners (detection pixels) and the white phase's brightness. */
+    found: { quad: Quad; bright: number } | null;
+  } | null = null;
   private readonly tracker = new Tracker();
   private readonly lockButton = byId<HTMLButtonElement>('lock-corners');
   private lastConfidence = 0;
@@ -90,6 +102,7 @@ export class App {
     this.chooseDisplayButton.hidden = !Presenter.canChooseDisplay;
     this.chooseDisplayButton.addEventListener('click', () => void this.chooseDisplay());
     this.lockButton.addEventListener('click', () => this.toggleLock());
+    this.calibrateButton.addEventListener('click', () => this.toggleCalibration());
     this.aspectSelect.replaceChildren(
       ...[
         ['auto', 'Auto'],
@@ -243,6 +256,7 @@ export class App {
         this.detector.intervalMs = this.tracker.state === 'locked' ? 1000 : 200;
         this.detector.maybeDetect(this.camera.video, this.tracker.quad);
       }
+      if (this.calibrating) this.calibrationStep();
       if (renderer.isContextLost) return;
       renderer.canvasSize = this.projector.pixelSize;
       const frame = { video: this.camera.video, quad: this.quad, aspect: this.outputAspect() };
@@ -380,6 +394,75 @@ export class App {
     this.setQuad(r.quad);
     this.refined = r.residual;
     this.updateDetectStatus();
+  }
+
+  /**
+   * Look for the shared screen showing the calibration page (calibrate.html),
+   * which alternates white and dark grey: the region that changes is the
+   * screen, whatever else in view is bright.
+   */
+  private toggleCalibration(): void {
+    if (this.calibrating) {
+      this.endCalibration('');
+      return;
+    }
+    if (!this.stopLoop) {
+      this.setMessage('Start the camera first.');
+      return;
+    }
+    this.calibrating = {
+      calibration: new Calibration(),
+      canvas: document.createElement('canvas'),
+      lastFrame: 0,
+      found: null,
+    };
+    this.calibrateButton.textContent = 'Cancel calibration';
+    const url = new URL('calibrate.html', location.href).href;
+    this.setMessage(`On the screen you are sharing, open ${url} and press Start.`);
+  }
+
+  private endCalibration(message: string): void {
+    this.calibrating = null;
+    this.calibrateButton.textContent = 'Calibrate';
+    this.setMessage(message);
+  }
+
+  /** One calibration frame, about ten times a second (from the frame loop). */
+  private calibrationStep(): void {
+    const c = this.calibrating!;
+    const now = performance.now();
+    if (now - c.lastFrame < 100) return;
+    c.lastFrame = now;
+    const frame = grabFrame(c.canvas, this.camera.video, DETECT_WIDTH_PX);
+    if (!frame) return;
+    const gray = rgbaToGray(new Uint8Array(frame.rgba), frame.width, frame.height);
+    if (c.found) {
+      // Refine on a frame where the screen is white, then we are done.
+      if (!isWhitePhase(gray, c.found.quad, c.found.bright)) return;
+      this.endCalibration('Calibrated: the screen’s corners are locked.');
+      this.refined = null;
+      void this.refineCorners();
+      return;
+    }
+    const step = c.calibration.add(gray, now / 1000);
+    if (step.kind === 'timeout') {
+      this.endCalibration(
+        'No blinking screen found. Is the calibration page running and in view of the camera?',
+      );
+    } else if (step.kind === 'found') {
+      const quad = step.quad.map(([x, y]) => [
+        x / frame.width,
+        y / frame.height,
+      ]) as unknown as Quad;
+      this.manual = false;
+      this.autoDetect.checked = true;
+      this.detector ??= new DetectorClient((r) => this.onDetection(r));
+      this.tracker.set(quad);
+      this.setQuad(quad);
+      this.updateDetectStatus();
+      c.found = { quad: step.quad, bright: brightestMean(c.calibration, step.quad) };
+      this.setMessage('Found the screen. Fitting its edges…');
+    }
   }
 
   private toggleLock(): void {

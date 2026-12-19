@@ -28,6 +28,11 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the technical design.
    place them) or press **Tap corners** and tap the four corners.
 4. Press **Present** (or F) for full screen. Double-click or press Esc to exit.
 
+If the screen is hard to find (other bright things in view, a dark screen),
+press **Calibrate** and open the calibration page it names
+(`calibrate.html`) on the screen you are sharing. That page turns the screen
+white and dark grey once a second; the app locks onto whatever blinks.
+
 | Key        | Action                                         |
 | ---------- | ---------------------------------------------- |
 | F          | Full screen on/off                             |

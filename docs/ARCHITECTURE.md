@@ -98,6 +98,19 @@ the gradient peak; steps must clear a noise floor taken from the profile.
 `src/detect/synthetic.ts` renders seeded synthetic scenes with a known screen
 for tests and evaluation.
 
+### Calibration page (`calibrate.html`, `src/detect/calibration.ts`)
+
+Optional: the shared device opens `calibrate.html`, which alternates the
+whole screen between white and dark grey, one second each (slow, to stay far
+from photosensitivity flash limits). **Calibrate** in the app then grabs
+detection-size frames ten times a second and keeps their per-pixel minimum
+and maximum (`BlinkAccumulator`). Their difference is bright exactly where
+the screen is, whatever else in view is bright, so the ordinary detector
+finds it on the difference image. The corners are locked and, on the next
+frame in the white phase, refined at full resolution. The accumulator
+restarts every few cycles so a bumped camera does not smear it, and gives up
+after 20 s. (Issue #15.)
+
 ### Evaluation (`eval/`)
 
 `npm run eval` runs the whole detection pipeline (`src/detect/pipeline.ts`:
