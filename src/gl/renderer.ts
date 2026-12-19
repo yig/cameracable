@@ -5,6 +5,7 @@ import { NO_CORRECTION, type ColorCorrection } from '../quality/color';
 import { FLAT_FIELD, type FieldCoeffs } from '../quality/flatfield';
 import type { Stats } from '../quality/enhancer';
 import { Pass, type Viewport } from './pass';
+import { Profiler } from './profiler';
 import chromaSource from './shaders/chroma.frag.glsl?raw';
 import sharpenSource from './shaders/sharpen.frag.glsl?raw';
 import { SuperResolution } from './super-resolution';
@@ -15,7 +16,7 @@ import overlaySource from './shaders/overlay.frag.glsl?raw';
 import presentSource from './shaders/present.frag.glsl?raw';
 import temporalSource from './shaders/temporal.frag.glsl?raw';
 import warpSource from './shaders/warp.frag.glsl?raw';
-import { createTexture, RenderTarget, VideoTexture } from './target';
+import { AsyncReader, createTexture, RenderTarget, VideoTexture } from './target';
 
 /** Paints an overlay on a transparent 2D canvas of the given size. */
 export type OverlayDrawer = (ctx: CanvasRenderingContext2D, width: number, height: number) => void;
@@ -78,9 +79,10 @@ export class Renderer {
   private history: [RenderTarget, RenderTarget];
   private historyValid = false;
   private lastHomography = '';
+  /** Average, min and max statistics images stacked, read back in one go. */
   private readonly stats: RenderTarget;
-  private readonly statsMin: RenderTarget;
-  private readonly statsMax: RenderTarget;
+  private readonly statsReader: AsyncReader;
+  private statsSize = { width: 0, height: 0 };
   private readonly extremes: Pass;
   private readonly warp: Pass;
   private readonly color: Pass;
@@ -135,8 +137,7 @@ export class Renderer {
     const float = gl.getExtension('EXT_color_buffer_float') !== null;
     this.history = [new RenderTarget(gl, false, float), new RenderTarget(gl, false, float)];
     this.stats = new RenderTarget(gl);
-    this.statsMin = new RenderTarget(gl);
-    this.statsMax = new RenderTarget(gl);
+    this.statsReader = new AsyncReader(gl);
     this.extremes = new Pass(gl, extremesSource, 'extremes');
     this.warp = new Pass(gl, warpSource, 'warp');
     this.color = new Pass(gl, colorSource, 'color');
@@ -145,6 +146,11 @@ export class Renderer {
     this.overlayPass = new Pass(gl, overlaySource, 'overlay');
     this.overlayTexture = createTexture(gl);
     this.maxOutput = Math.min(MAX_OUTPUT, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number);
+  }
+
+  /** Start timing every pass (see Profiler). */
+  startProfiling(wallClock = false): Profiler {
+    return new Profiler(this.gl, wallClock);
   }
 
   get isContextLost(): boolean {
@@ -301,32 +307,55 @@ export class Renderer {
    * RGBA bytes with row 0 at the top: `rgba` averages each block of pixels,
    * `min` and `max` keep its darkest and brightest pixel (whole colours, so
    * thin text and highlights survive), and `max` has alpha 255 where the
-   * block has a clipped channel. Call after `render`; this stalls the GPU
-   * briefly, so use it at most a few times a second.
+   * block has a clipped channel.
+   *
+   * `requestStats` queues them after `render` without stalling, and
+   * `takeStats` returns them once the GPU is done (null until then).
+   * `readStats` waits for them (it stalls the GPU; use it rarely).
    */
-  readStats(): Stats | null {
-    if (this.warped.width === 0) return null;
+  requestStats(): boolean {
+    if (this.warped.width === 0 || this.statsReader.pending) return false;
     const width = Math.min(STATS_WIDTH, this.warped.width);
     const height = Math.max(1, Math.round((width * this.warped.height) / this.warped.width));
-    this.stats.resize(width, height);
-    this.copy.run(this.stats, (p) => p.texture('uImage', this.warped.texture));
-    const block = [this.warped.width / width, this.warped.height / height] as const;
-    const extreme = (target: RenderTarget, max: number) => {
-      target.resize(width, height);
-      this.extremes.run(target, (p) => {
-        p.texture('uImage', this.warped.texture);
-        p.float('uMax', max);
-        p.vec2('uBlock', block[0], block[1]);
-      });
-      return target.read();
-    };
+    this.stats.resize(width, 3 * height);
+    const rows = (i: number) => ({ x: 0, y: i * height, width, height });
+    this.copy.run(this.stats, (p) => p.texture('uImage', this.warped.texture), rows(0));
+    for (const [i, max] of [
+      [1, 0],
+      [2, 1],
+    ] as const) {
+      this.extremes.run(
+        this.stats,
+        (p) => {
+          p.texture('uImage', this.warped.texture);
+          p.float('uMax', max);
+          p.vec2('uBlock', this.warped.width / width, this.warped.height / height);
+        },
+        rows(i),
+      );
+    }
+    this.statsReader.start(this.stats);
+    this.statsSize = { width, height };
+    return true;
+  }
+
+  takeStats(wait = false): Stats | null {
+    const bytes = this.statsReader.poll(wait);
+    if (!bytes) return null;
+    const { width, height } = this.statsSize;
+    const n = width * height * 4;
     return {
       width,
       height,
-      rgba: this.stats.read(),
-      min: extreme(this.statsMin, 0),
-      max: extreme(this.statsMax, 1),
+      rgba: bytes.subarray(0, n),
+      min: bytes.subarray(n, 2 * n),
+      max: bytes.subarray(2 * n, 3 * n),
     };
+  }
+
+  readStats(): Stats | null {
+    this.statsReader.poll(true);
+    return this.requestStats() ? this.takeStats(true) : null;
   }
 
   /**
@@ -373,11 +402,10 @@ export class Renderer {
       this.corrected,
       this.sharpened,
       this.stats,
-      this.statsMin,
-      this.statsMax,
     ]) {
       t.dispose();
     }
+    this.statsReader.dispose();
     this.sr?.dispose();
     this.gl.deleteTexture(this.overlayTexture);
     this.video.dispose();

@@ -100,3 +100,59 @@ export class VideoTexture {
     this.gl.deleteTexture(this.texture);
   }
 }
+
+/**
+ * Reads a render target back without stalling: `start` queues the copy into
+ * a pixel buffer behind a fence, and `poll` returns the bytes once the GPU
+ * has finished (usually a frame or two later). One read at a time.
+ */
+export class AsyncReader {
+  private readonly buffer: WebGLBuffer;
+  private fence: WebGLSync | null = null;
+  private size = 0;
+
+  constructor(private readonly gl: WebGL2RenderingContext) {
+    this.buffer = gl.createBuffer();
+  }
+
+  get pending(): boolean {
+    return this.fence !== null;
+  }
+
+  /** Queue a read of the whole target (RGBA bytes, row 0 = top of the image). */
+  start(target: RenderTarget): void {
+    const gl = this.gl;
+    this.size = target.width * target.height * 4;
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.buffer);
+    gl.bufferData(gl.PIXEL_PACK_BUFFER, this.size, gl.STREAM_READ);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
+    gl.readPixels(0, 0, target.width, target.height, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    if (this.fence) gl.deleteSync(this.fence);
+    this.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+  }
+
+  /** The bytes of the last `start` if the GPU is done (or `wait`), else null. */
+  poll(wait = false): Uint8Array | null {
+    const gl = this.gl;
+    if (!this.fence) return null;
+    if (!wait) {
+      const status = gl.clientWaitSync(this.fence, 0, 0);
+      if (status !== gl.ALREADY_SIGNALED && status !== gl.CONDITION_SATISFIED) return null;
+    }
+    gl.deleteSync(this.fence);
+    this.fence = null;
+    const out = new Uint8Array(this.size);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.buffer);
+    gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, out);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    return out;
+  }
+
+  dispose(): void {
+    if (this.fence) this.gl.deleteSync(this.fence);
+    this.gl.deleteBuffer(this.buffer);
+  }
+}

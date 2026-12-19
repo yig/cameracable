@@ -1,22 +1,29 @@
 type VideoWithFrameCallback = HTMLVideoElement & {
-  requestVideoFrameCallback?(cb: () => void): number;
+  requestVideoFrameCallback?(
+    cb: (now: number, metadata: { presentedFrames?: number }) => void,
+  ): number;
   cancelVideoFrameCallback?(handle: number): void;
 };
 
 /**
  * Calls `onFrame` for each new camera frame: with requestVideoFrameCallback
  * where available (no wasted renders), otherwise every animation frame.
+ * `presented` is the browser's count of camera frames shown so far, where
+ * it reports one; frames it skipped while we were busy show up as jumps.
  * Returns a function that stops the loop.
  */
-export function runFrameLoop(video: HTMLVideoElement, onFrame: () => void): () => void {
+export function runFrameLoop(
+  video: HTMLVideoElement,
+  onFrame: (presented?: number) => void,
+): () => void {
   const v = video as VideoWithFrameCallback;
   let stopped = false;
   let handle = 0;
 
   if (typeof v.requestVideoFrameCallback === 'function') {
-    const tick = () => {
+    const tick = (_now: number, metadata: { presentedFrames?: number }) => {
       if (stopped) return;
-      onFrame();
+      onFrame(metadata.presentedFrames);
       handle = v.requestVideoFrameCallback!(tick);
     };
     handle = v.requestVideoFrameCallback(tick);

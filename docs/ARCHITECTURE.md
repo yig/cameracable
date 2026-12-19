@@ -257,7 +257,9 @@ layout fails the tests.
 
 Statistics that span the whole image (white point, brightness model) change
 slowly, so twice a second the renderer draws its mipmapped warped image into a
-128 px wide target and reads that back; `src/quality/` turns it into
+128 px wide target and reads that back (the average, min and max images
+stacked in one target, read asynchronously into a pixel buffer behind a
+fence, so the render loop never waits for the GPU); `src/quality/` turns it into
 correction parameters (in linear light) that ease towards each new estimate.
 The color pass applies them every frame. Besides the average of each
 block, the readback has a min and a max filter (the `extremes` pass): the
@@ -283,6 +285,17 @@ a clipped channel. The estimate works roughly like a camera:
 against the real photos. Mipmaps on the warped and corrected
 images also anti-alias the preview when it is drawn smaller than the output. That is the main thing WebGPU compute would
 improve, along with FFT moiré filtering and ML inference.
+
+**Frame rate** (issue #33). Rendering runs once per camera frame
+(`requestVideoFrameCallback`), which also reports how many camera frames
+the browser presented. When we render fewer than 85% of them over 3 s,
+`SpeedGovernor` asks the app to turn off the costliest remaining step
+(**Keep up with the camera**, on by default): super-resolution, then moiré
+reduction, then denoising, then sharpening, one per window so each step's
+effect is seen first. Turned-off steps are named in the info line and come
+back when ticked again. Opening the app with `?profile` shows the GPU time
+of each pass (timer queries, or with `?profile=finish` wall-clock time with
+a one-pixel read after each pass, for GPUs whose timers read zero).
 
 ### 6. UI (`src/ui/`, `src/app/`)
 

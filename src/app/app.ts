@@ -16,6 +16,8 @@ import { styleLines } from '../sharp-text/sharp-text';
 import { Tracker } from '../track/tracker';
 import { KeepAwake } from '../platform/wake-lock';
 import { Enhancer } from '../quality/enhancer';
+import { SpeedGovernor } from './speed';
+import type { Profiler } from '../gl/profiler';
 import { CornerEditor } from '../ui/corner-editor';
 import { Presenter, pickPresentationScreen } from '../ui/presenter';
 import { ProjectorWindow } from '../ui/projector-window';
@@ -85,6 +87,14 @@ export class App {
   private readonly denoiseToggle = byId<HTMLInputElement>('denoise');
   private readonly sharpenToggle = byId<HTMLInputElement>('sharpen');
   private readonly superResToggle = byId<HTMLInputElement>('super-res');
+  private readonly keepUpToggle = byId<HTMLInputElement>('keep-up');
+  private readonly speed = new SpeedGovernor();
+  /** Per-pass timing, with `?profile` in the URL. */
+  private profiler: Profiler | null = null;
+  private profileText = '';
+  private lastProfile = 0;
+  /** What keeping up with the camera turned off, for the info line. */
+  private shed: string[] = [];
   private readonly sharpTextToggle = byId<HTMLInputElement>('sharp-text');
   /** Notices slide changes, to drop sharp text and redo it on the new content. */
   private readonly contentWatcher = new ChangeWatcher(CONTENT_CHANGE);
@@ -131,6 +141,19 @@ export class App {
     this.lockButton.addEventListener('click', () => this.toggleLock());
     this.calibrateButton.addEventListener('click', () => this.toggleCalibration());
     this.readTextButton.addEventListener('click', () => void this.readText());
+    // A step turned back on by hand gets a fresh chance to keep up.
+    for (const toggle of [
+      this.superResToggle,
+      this.sharpenToggle,
+      this.moireToggle,
+      this.denoiseToggle,
+      this.keepUpToggle,
+    ]) {
+      toggle.addEventListener('change', () => {
+        this.speed.reset();
+        if (toggle.checked) this.shed = this.shed.filter((s) => s !== this.stepName(toggle));
+      });
+    }
     this.sharpTextToggle.addEventListener('change', () => {
       if (this.sharpTextToggle.checked) void this.makeSharpText();
       else this.renderer?.setOverlay(null);
@@ -292,8 +315,13 @@ export class App {
       return;
     }
     const renderer = this.renderer;
+    const profile = new URLSearchParams(location.search).get('profile');
+    if (profile !== null && !this.profiler) {
+      this.profiler = renderer.startProfiling(profile === 'finish');
+      this.profileText = ` · profiling with ${this.profiler.method}`;
+    }
     let lastAspect = 0;
-    this.stopLoop = runFrameLoop(this.camera.video, () => {
+    this.stopLoop = runFrameLoop(this.camera.video, (presented) => {
       if (this.autoDetect.checked) {
         this.detector ??= new DetectorClient((r) => this.onDetection(r));
         // While locked, detection only watches for the camera being bumped.
@@ -323,7 +351,16 @@ export class App {
         lastAspect = shown;
         this.outputFrame.style.setProperty('--ratio', String(shown));
       }
-      this.fps.tick(performance.now());
+      const now = performance.now();
+      this.fps.tick(now);
+      if (this.profiler) {
+        this.profiler.endFrame();
+        if (now - this.lastProfile > 2000) {
+          this.lastProfile = now;
+          this.profileText = ` · ${this.profiler.report()}`;
+        }
+      }
+      if (this.speed.frame(now, presented) && this.keepUpToggle.checked) this.shedStep();
       this.showInfo();
     });
   }
@@ -664,13 +701,43 @@ export class App {
     }
   }
 
-  /** Twice a second, re-estimate the colour correction from the output. */
+  /**
+   * Twice a second, re-estimate the colour correction from the output. The
+   * readback is asynchronous: statistics requested now arrive a frame or
+   * two later, so the render loop never waits for the GPU.
+   */
   private updateStats(renderer: Renderer): void {
+    const stats = renderer.takeStats();
+    if (stats && this.enhanceToggle.checked) this.enhancer.update(stats);
     const now = performance.now();
     if (!this.enhanceToggle.checked || now - this.lastStats < 500) return;
-    this.lastStats = now;
-    const stats = renderer.readStats();
-    if (stats) this.enhancer.update(stats);
+    if (renderer.requestStats()) this.lastStats = now;
+  }
+
+  /**
+   * Rendering falls behind the camera: turn off the next enhancement step,
+   * costliest first (measured with `?profile`): super-resolution (several
+   * passes, little gain on real photos), moiré reduction (25 taps, twice),
+   * denoising, and last sharpening, which is one cheap pass.
+   */
+  private shedStep(): void {
+    if (!this.enhanceToggle.checked) return;
+    const step = [
+      this.superResToggle,
+      this.moireToggle,
+      this.denoiseToggle,
+      this.sharpenToggle,
+    ].find((toggle) => toggle.checked);
+    if (!step) return;
+    step.checked = false;
+    this.shed.push(this.stepName(step));
+  }
+
+  private stepName(toggle: HTMLInputElement): string {
+    if (toggle === this.superResToggle) return 'super-resolution';
+    if (toggle === this.sharpenToggle) return 'sharpening';
+    if (toggle === this.moireToggle) return 'moiré reduction';
+    return 'denoising';
   }
 
   private stopRendering(): void {
@@ -681,7 +748,8 @@ export class App {
   private showInfo(): void {
     const fps = this.fps.rate;
     const sr = this.renderer?.superResolved ? ' · super-resolved ×2' : '';
-    this.info.textContent = `${this.trackText}${fps ? ` · rendering ${Math.round(fps)} fps` : ''}${sr}`;
+    const shed = this.shed.length ? ` · to keep up, turned off ${this.shed.join(', ')}` : '';
+    this.info.textContent = `${this.trackText}${fps ? ` · rendering ${Math.round(fps)} fps` : ''}${sr}${shed}${this.profileText}`;
   }
 
   private async populateCameras(): Promise<void> {

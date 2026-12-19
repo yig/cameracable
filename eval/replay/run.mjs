@@ -69,6 +69,9 @@ for (const c of cases) {
       },
       [id, on],
     );
+  // Each screenshot must show the setting it is named after, however slow
+  // the GPU: do not let the app shed steps to keep up with the camera.
+  await set('keep-up', false);
   const shot = async (tag) => {
     await page.waitForTimeout(3500); // let the running average settle
     await page.screenshot({ path: join(out, `${c.name}_${tag}.png`) });

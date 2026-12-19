@@ -9,6 +9,19 @@ export interface Viewport {
   height: number;
 }
 
+/** Called around every pass's draw, e.g. by the profiler. */
+export interface PassHooks {
+  before(name: string): void;
+  after(name: string): void;
+}
+
+let hooks: PassHooks | null = null;
+
+/** Install (or remove, with null) hooks around every pass's draw. */
+export function setPassHooks(h: PassHooks | null): void {
+  hooks = h;
+}
+
 /**
  * One full-screen fragment-shader pass: inputs are textures and uniforms,
  * output is a RenderTarget or the canvas. Self-contained by design so each
@@ -41,7 +54,9 @@ export class Pass {
     gl.useProgram(this.program);
     this.textureUnit = 0;
     setUniforms(this);
+    hooks?.before(this.name);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    hooks?.after(this.name);
   }
 
   texture(name: string, texture: WebGLTexture): void {
