@@ -64,6 +64,11 @@ export class Renderer {
   private readonly maxOutput: number;
   /** Aspect ratio of the last rendered output. */
   aspect = 16 / 9;
+  /**
+   * Render the canvas at this size (device pixels) instead of its displayed
+   * size, e.g. for a projector window showing it through captureStream.
+   */
+  canvasSize: { width: number; height: number } | null = null;
   enhancement: Enhancement = {
     enabled: true,
     denoise: true,
@@ -214,8 +219,8 @@ export class Renderer {
   /** Match the canvas's backing store to its displayed size. */
   private resizeCanvas(): void {
     const dpr = window.devicePixelRatio || 1;
-    const w = Math.max(1, Math.round(this.canvas.clientWidth * dpr));
-    const h = Math.max(1, Math.round(this.canvas.clientHeight * dpr));
+    const w = this.canvasSize?.width ?? Math.max(1, Math.round(this.canvas.clientWidth * dpr));
+    const h = this.canvasSize?.height ?? Math.max(1, Math.round(this.canvas.clientHeight * dpr));
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w;
       this.canvas.height = h;

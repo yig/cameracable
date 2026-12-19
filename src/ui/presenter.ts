@@ -1,3 +1,5 @@
+import type { WindowBounds } from './projector-window';
+
 /** Minimal types for the Window Management API (Chromium desktop). */
 interface ScreenDetailed extends Screen {
   readonly label: string;
@@ -5,6 +7,8 @@ interface ScreenDetailed extends Screen {
   readonly isInternal: boolean;
   readonly left: number;
   readonly top: number;
+  readonly availLeft: number;
+  readonly availTop: number;
 }
 interface ScreenDetails extends EventTarget {
   readonly screens: readonly ScreenDetailed[];
@@ -81,6 +85,13 @@ export class Presenter {
     const screen = screenIndex !== undefined ? this.details?.screens[screenIndex] : undefined;
     const options = screen ? ({ screen } as FullscreenOptions) : undefined;
     await this.element.requestFullscreen(options);
+  }
+
+  /** Usable area of display `screenIndex` (from `displays()`), if known. */
+  screenBounds(screenIndex: number): WindowBounds | undefined {
+    const s = this.details?.screens[screenIndex];
+    if (!s) return undefined;
+    return { left: s.availLeft, top: s.availTop, width: s.availWidth, height: s.availHeight };
   }
 
   async exit(): Promise<void> {

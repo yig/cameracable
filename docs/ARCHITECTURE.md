@@ -166,6 +166,16 @@ Presentation uses the Fullscreen API, the Screen Wake Lock API, an idle
 cursor hide and, on desktop Chrome, the Window Management API to put the
 output on the projector while controls stay on the primary display. (Issue #7.)
 
+The **projector window** (`src/ui/projector-window.ts`) is the alternative
+that keeps the controls visible: a same-origin popup, placed on the chosen
+display, shows the output canvas through `canvas.captureStream()` in a
+`<video>`. Rendering stays in the main window's WebGL context; while the
+popup is open the renderer draws at the popup's size in device pixels
+(`Renderer.canvasSize`) and the preview shows that canvas scaled down. The
+popup is opened with Chromium's `fullscreen` window feature, which takes
+effect with the window-management permission; otherwise double-clicking it
+goes full screen. (Issue #23.)
+
 ### 7. Installable and offline (`src/pwa/`, `public/`)
 
 A web app manifest and icons make the app installable. The service worker

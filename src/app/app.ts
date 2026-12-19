@@ -10,6 +10,7 @@ import { KeepAwake } from '../platform/wake-lock';
 import { Enhancer } from '../quality/enhancer';
 import { CornerEditor } from '../ui/corner-editor';
 import { Presenter, pickPresentationScreen } from '../ui/presenter';
+import { ProjectorWindow } from '../ui/projector-window';
 import { byId, showControl } from './dom';
 import { RateMeter, runFrameLoop } from './loop';
 
@@ -60,6 +61,8 @@ export class App {
   private readonly presentButton = byId<HTMLButtonElement>('present');
   private readonly displaySelect = byId<HTMLSelectElement>('display-select');
   private readonly chooseDisplayButton = byId<HTMLButtonElement>('choose-display');
+  private readonly projectorButton = byId<HTMLButtonElement>('projector-window');
+  private readonly projector: ProjectorWindow;
   private readonly presenter: Presenter;
   private readonly keepAwake = new KeepAwake();
   private quad: Quad = UNIT_SQUARE;
@@ -76,6 +79,14 @@ export class App {
       this.presentButton.textContent = on ? 'Exit full screen' : 'Present';
     });
     this.presentButton.addEventListener('click', () => void this.togglePresent());
+    this.projector = new ProjectorWindow(this.outputCanvas, (open) => {
+      this.projectorButton.textContent = open ? 'Close projector window' : 'Projector window';
+      if (!open && this.renderer) this.renderer.canvasSize = null;
+    });
+    // A second window only makes sense with a mouse and a second display.
+    this.projectorButton.hidden =
+      !ProjectorWindow.supported || !window.matchMedia('(pointer: fine)').matches;
+    this.projectorButton.addEventListener('click', () => this.toggleProjectorWindow());
     this.chooseDisplayButton.hidden = !Presenter.canChooseDisplay;
     this.chooseDisplayButton.addEventListener('click', () => void this.chooseDisplay());
     this.lockButton.addEventListener('click', () => this.toggleLock());
@@ -233,6 +244,7 @@ export class App {
         this.detector.maybeDetect(this.camera.video, this.tracker.quad);
       }
       if (renderer.isContextLost) return;
+      renderer.canvasSize = this.projector.pixelSize;
       const frame = { video: this.camera.video, quad: this.quad, aspect: this.outputAspect() };
       renderer.enhancement = {
         enabled: this.enhanceToggle.checked,
@@ -243,9 +255,12 @@ export class App {
       };
       if (!renderer.render(frame)) return;
       this.updateStats(renderer);
-      if (renderer.aspect !== lastAspect) {
-        lastAspect = renderer.aspect;
-        this.outputFrame.style.aspectRatio = String(lastAspect);
+      // With a projector window the canvas has the projector's shape.
+      const size = renderer.canvasSize;
+      const shown = size ? size.width / size.height : renderer.aspect;
+      if (shown !== lastAspect) {
+        lastAspect = shown;
+        this.outputFrame.style.aspectRatio = String(shown);
       }
       this.fps.tick(performance.now());
       this.showInfo();
@@ -305,6 +320,22 @@ export class App {
       this.setMessage(
         `Could not go full screen: ${err instanceof Error ? err.message : String(err)}`,
       );
+    }
+  }
+
+  /**
+   * Open or close the projector window: the output on another display (the
+   * one chosen in the display menu, if any) while the controls stay here.
+   */
+  private toggleProjectorWindow(): void {
+    if (this.projector.isOpen) {
+      this.projector.close();
+      return;
+    }
+    const index = this.displaySelect.value === '' ? undefined : Number(this.displaySelect.value);
+    const bounds = index === undefined ? undefined : this.presenter.screenBounds(index);
+    if (!this.projector.open(bounds)) {
+      this.setMessage('The projector window was blocked. Allow pop-ups for this site.');
     }
   }
 

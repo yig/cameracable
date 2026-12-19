@@ -39,6 +39,11 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the technical design.
 In desktop Chrome with several displays, **Choose display…** picks which one
 to present on.
 
+To keep the controls on the laptop while the projector shows the output,
+press **Projector window**: the output opens in a second window (on the
+chosen display, if any). Drag it to the projector and double-click it for
+full screen.
+
 The app can be installed (**Install app** in Chrome and Edge, or Add to Home
 Screen in Safari) and then works offline: after the first visit everything it
 needs is cached on the device.
