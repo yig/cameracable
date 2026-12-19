@@ -191,3 +191,45 @@ export function inkBound(
   const last = k + 1 >= inked.length / 2 ? inked[k]! : inked.at(-1)!;
   return last + 1;
 }
+
+/**
+ * blurredMatch restricted to columns [x0, x1) of two same-sized masks: how
+ * well one word of a rendered line explains the camera's ink there. Columns
+ * without ink in either score 0, so an icon read as a letter fails.
+ */
+export function columnMatch(
+  observed: ArrayLike<number>,
+  rendered: ArrayLike<number>,
+  width: number,
+  height: number,
+  x0: number,
+  x1: number,
+  blurs: number[] = MATCH_BLURS,
+): number {
+  const a = Math.max(0, Math.floor(x0)),
+    b = Math.min(width, Math.ceil(x1));
+  const w = b - a;
+  if (w < 2) return 0;
+  const o = new Float32Array(w * height),
+    r = new Float32Array(w * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < w; x++) {
+      o[y * w + x] = observed[y * width + a + x]!;
+      r[y * w + x] = rendered[y * width + a + x]!;
+    }
+  }
+  return blurredMatch(o, r, w, height, blurs);
+}
+
+/**
+ * Which words of a line to redraw, given which ones passed verification:
+ * failures at the ends (icons, a neighbouring pane read into the line) are
+ * dropped, but one in the middle leaves the whole line alone (null), since
+ * a half-redrawn line looks worse than either. Returns [first, end).
+ */
+export function verifiedSpan(ok: boolean[]): [number, number] | null {
+  const first = ok.indexOf(true);
+  const last = ok.lastIndexOf(true);
+  if (first < 0 || ok.slice(first, last + 1).includes(false)) return null;
+  return [first, last + 1];
+}

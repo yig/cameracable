@@ -34,7 +34,8 @@ export interface StyledLine extends TextLine {
   /** Font size as a fraction of the image height. */
   size: number;
   ink: Rgb;
-  background: Rgb;
+  /** Background at the line's left and right ends (slides often have gradients). */
+  background: [Rgb, Rgb];
 }
 
 /** The parts of a Tesseract.js result used here (pixel coordinates). */

@@ -1,12 +1,24 @@
 import { inkColors, inkCoverage, type Pixels } from './colors';
 import { fitSize, installedFonts, renderMask, type FontCandidate } from './fonts';
 import type { StyledLine, TextLine } from './layout';
-import { blurredMatch, chooseFonts, harmonizeSizes, inkBound, inkRows } from './match';
+import {
+  blurredMatch,
+  chooseFonts,
+  columnMatch,
+  harmonizeSizes,
+  inkBound,
+  inkRows,
+  verifiedSpan,
+} from './match';
 
 /** Lines whose ink is shorter than this (pixels) are too small to tell fonts apart. */
 const MIN_MATCH_HEIGHT = 7;
 /** At most this many lines are compared against every font (the longest). */
 const MAX_MATCH_LINES = 12;
+/** A word is redrawn only if its rendering explains the camera's ink this well. */
+export const MIN_WORD_MATCH = 0.45;
+/** Words that must be stretched more than this (|log|) to fit their box are left alone: wrong font, size or reading. */
+const MAX_STRETCH = 0.2;
 
 /**
  * Find the look of each recognized line: background and text colours, and
@@ -48,7 +60,11 @@ export async function styleLines(
     if (!colors || colors.contrast < 0.25 || colors.backgroundNoise > 0.06) continue;
     const rect = { x0, y0, w: x1 - x0, h: y1 - y0 };
     const mask = inkCoverage(img, pr, colors);
-    const rows = inkRows(mask, rect.w, rect.h);
+    // Height from the line's own rows: the padding can reach the ascenders
+    // and descenders of lines set close above and below.
+    const r0 = Math.max(0, Math.floor(line.box.y0 * img.height) - y0 - 1);
+    const r1 = Math.min(rect.h, Math.ceil(line.box.y1 * img.height) - y0 + 1);
+    const rows = r1 > r0 ? inkRows(mask.subarray(r0 * rect.w, r1 * rect.w), rect.w, r1 - r0) : null;
     line = trimEnds(line, mask, rect, img.width, hPx);
     const inkHeight = rows ? (rows[1] - rows[0]) / img.height : line.box.y1 - line.box.y0;
     measured.push({ line, rect, colors, mask, inkHeight });
@@ -64,7 +80,9 @@ export async function styleLines(
   const score = async (m: Measured, font: FontCandidate) => {
     const size = fitSize(m.line.text, font, m.inkHeight);
     const { mask, stretch } = renderMask(m.line, font, size, img.width, img.height, m.rect);
-    const s = blurredMatch(m.mask, mask, m.rect.w, m.rect.h) - 0.5 * stretch;
+    // Median stretch: words misread from icons or neighbouring panes are
+    // far off whatever the font, and should not decide it.
+    const s = blurredMatch(m.mask, mask, m.rect.w, m.rect.h) - 0.5 * median(stretch);
     await yieldNow();
     return s;
   };
@@ -134,17 +152,37 @@ export async function styleLines(
     (_, i) => `${candidates[chosen[i]!]!.family}/${candidates[chosen[i]!]!.weight}`,
   );
   const harmonized = harmonizeSizes(sizes, keys);
-  return measured.map((m, i) => {
+
+  // Verify: redraw only the words whose rendering matches the camera's ink
+  // (icons read as letters, misreads and wrong sizes fail, as do words that
+  // need extreme stretching).
+  const out: StyledLine[] = [];
+  for (const [i, m] of measured.entries()) {
     const font = candidates[chosen[i]!]!;
-    return {
+    const size = harmonized[i]!;
+    const { mask, stretch } = renderMask(m.line, font, size, img.width, img.height, m.rect);
+    await yieldNow();
+    const ok = m.line.words.map((w, k) => {
+      if (stretch[k]! > MAX_STRETCH) return false;
+      const x0 = w.box.x0 * img.width - m.rect.x0 - 1;
+      const x1 = w.box.x1 * img.width - m.rect.x0 + 1;
+      return columnMatch(m.mask, mask, m.rect.w, m.rect.h, x0, x1) >= MIN_WORD_MATCH;
+    });
+    const span = verifiedSpan(ok);
+    if (!span) continue;
+    const words = m.line.words.slice(...span);
+    out.push({
       ...m.line,
+      words,
+      text: words.map((w) => w.text).join(' '),
       family: font.family,
       weight: font.weight,
-      size: harmonized[i]!,
+      size,
       ink: m.colors.ink,
-      background: m.colors.background,
-    };
-  });
+      background: endBackgrounds(img, m.rect, m.colors.background),
+    });
+  }
+  return out;
 }
 
 /** Trim the outer ends of a line's first and last words to their ink (see inkBound). */
@@ -172,4 +210,26 @@ function trimEnds(
   const slope = (line.baseline[1] - line.baseline[0]) / (line.box.x1 - line.box.x0 || 1);
   const at = (x: number) => line.baseline[0] + slope * (x - line.box.x0);
   return { ...line, words, box, baseline: [at(box.x0), at(box.x1)] };
+}
+
+function median(v: number[]): number {
+  if (v.length === 0) return 0;
+  const s = [...v].sort((a, b) => a - b);
+  return s[Math.floor(s.length / 2)]!;
+}
+
+/**
+ * Background colour near the left and right ends of a line's rectangle (its
+ * outer thirds), falling back to the whole line's, so the patches hiding the
+ * camera's text follow a gradient behind it.
+ */
+function endBackgrounds(
+  img: Pixels,
+  rect: { x0: number; y0: number; w: number; h: number },
+  whole: [number, number, number],
+): [[number, number, number], [number, number, number]] {
+  const third = Math.max(4, Math.floor(rect.w / 3));
+  const at = (x0: number) =>
+    inkColors(img, { x0, y0: rect.y0, x1: x0 + third, y1: rect.y0 + rect.h })?.background ?? whole;
+  return [at(rect.x0), at(rect.x0 + rect.w - third)];
 }

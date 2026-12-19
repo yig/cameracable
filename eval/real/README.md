@@ -83,3 +83,10 @@ the others differ from it only by a slow exposure drift. The slideshow is
 letterboxed: the top and bottom of `keynote-present/screen.png` are black, and
 its sidecars mark the slide (16:9), not the panel. The phone's screen has
 rounded corners and a notch.
+
+## Replaying the photos through the app
+
+`npm run eval:real` plays each annotated photo to the app as a fake camera,
+with its true corners, and scores what Present mode shows against
+`screen.png` for each enhancement setting, including Sharp text. See the
+"Real-photo replay" section of AGENTS.md; results go to `eval/out/replay/`.

@@ -137,12 +137,24 @@ text drawn crisply in a matching installed font:
    three best families, on the 12 longest lines.
 4. `chooseFonts` gives every line the page's best font unless another is
    clearly better for it (titles); each line's size is then refined a little
-   and `harmonizeSizes` snaps nearly equal sizes of one font together.
+   and `harmonizeSizes` snaps nearly equal sizes of one font together. Line
+   heights are measured within the line's own OCR box: lines set close
+   together would otherwise lend each other their ascenders and descenders.
+5. Verification, because real photos are full of things OCR reads as text
+   (icons, thumbnails, a neighbouring pane merged into the line). At the
+   chosen font and size, each word is scored on its own columns
+   (`columnMatch`) and must not need more than a 20% stretch to fit its box.
+   Failing words at a line's ends are dropped; a failing word in the middle
+   leaves the whole line as the camera shows it, since a half-redrawn line
+   looks worse than either. On the real photos, junk scores near 0 and real
+   words 0.5 to 0.9; the threshold is 0.45.
 
 The renderer draws the result with `setOverlay`: a 2D canvas at the shown
 size (redrawn when that changes), blended over the presented image, so the
-preview, full screen and the projector window all show it. Background
-patches go under the text to hide the camera's blurred letters. The work is
+preview, full screen and the projector window all show it. A background
+patch goes under each redrawn word to hide the camera's blurred letters,
+filled with a gradient between the background colours found at the line's
+two ends (slide backgrounds are often gradients). The work is
 split into slices of about 12 ms so the frame loop keeps running. While it
 is on, `ChangeWatcher` compares the twice-a-second thumbnails (normalized
 for exposure): a change hides the overlay, and once the content holds still

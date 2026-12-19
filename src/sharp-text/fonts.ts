@@ -21,25 +21,50 @@ const FAMILIES = [
   'Caladea',
   'Liberation Mono',
   'DejaVu Sans Mono',
-  // sans-serif
-  'Arial',
-  'Helvetica',
+  // sans-serif (macOS, Windows, Office, Keynote, web)
   'Helvetica Neue',
-  'Segoe UI',
+  'Helvetica',
+  'Arial',
   'SF Pro Text',
-  'Calibri',
+  'SF Pro Display',
+  'Segoe UI',
+  'Gill Sans',
+  'Gill Sans MT',
+  'Avenir',
+  'Avenir Next',
+  'Futura',
+  'Optima',
+  'Lucida Grande',
+  'Trebuchet MS',
   'Verdana',
   'Tahoma',
+  'Calibri',
+  'Aptos',
+  'Century Gothic',
+  'Franklin Gothic Medium',
+  'Lato',
+  'Montserrat',
+  'Source Sans Pro',
   // serif
   'Times New Roman',
   'Times',
   'Georgia',
   'Cambria',
+  'Palatino',
+  'Book Antiqua',
+  'Baskerville',
+  'Garamond',
+  'Didot',
+  'Charter',
+  'Iowan Old Style',
+  'Hoefler Text',
   // monospace
   'Courier New',
+  'Courier',
   'Consolas',
   'Menlo',
   'Monaco',
+  'SF Mono',
 ];
 const GENERIC = ['sans-serif', 'serif', 'monospace'] as const;
 const PROBE = 'Hamburgefonstiv 0123456789 WMwm il1';
@@ -87,7 +112,8 @@ export function installedFonts(): FontCandidate[] {
     seen.add(key);
     families.push(`${quoted}, sans-serif`);
   }
-  for (const g of GENERIC) {
+  // Generic families last; system-ui is the platform's interface font.
+  for (const g of [...GENERIC, 'system-ui']) {
     const key = measure(`40px ${g}`) + measure(`bold 40px ${g}`);
     if (!seen.has(key)) {
       seen.add(key);
@@ -116,7 +142,8 @@ export function fitSize(text: string, font: FontCandidate, inkHeight: number): n
 /**
  * Draw a line's words in `ctx` (whose pixel (0,0) is image point (ox, oy)),
  * each one's ink placed at its OCR box on the baseline and stretched to the
- * box's width within ±30%. Returns the mean |log stretch|.
+ * box's width within ±30%. Returns each word's |log stretch| (0 = its
+ * natural width fits the box).
  */
 export function drawWords(
   ctx: Context2D,
@@ -127,13 +154,13 @@ export function drawWords(
   scaleY: number,
   ox = 0,
   oy = 0,
-): number {
+): number[] {
   ctx.font = `${font.weight} ${size * scaleY}px ${font.family}`;
   ctx.textBaseline = 'alphabetic';
   const [b0, b1] = line.baseline;
   const lx0 = line.box.x0,
     lw = line.box.x1 - line.box.x0 || 1;
-  let stretch = 0;
+  const stretch: number[] = [];
   for (const w of line.words) {
     // OCR boxes hug the ink, so fit and place the ink, not the advance width.
     const target = (w.box.x1 - w.box.x0) * scaleX;
@@ -141,13 +168,13 @@ export function drawWords(
     const inkLeft = m.actualBoundingBoxLeft;
     const natural = inkLeft + m.actualBoundingBoxRight || m.width || 1;
     const s = Math.min(1.3, Math.max(0.7, target / natural));
-    stretch += Math.abs(Math.log(target / natural));
+    stretch.push(Math.abs(Math.log(target / natural)));
     const base = b0 + ((w.box.x0 - lx0) / lw) * (b1 - b0);
     ctx.setTransform(s, 0, 0, 1, (w.box.x0 - ox) * scaleX + inkLeft * s, (base - oy) * scaleY);
     ctx.fillText(w.text, 0, 0);
   }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  return stretch / line.words.length;
+  return stretch;
 }
 
 /**
@@ -161,7 +188,7 @@ export function renderMask(
   imgW: number,
   imgH: number,
   rect: { x0: number; y0: number; w: number; h: number },
-): { mask: Float32Array; stretch: number } {
+): { mask: Float32Array; stretch: number[] } {
   const ctx = context(rect.w, rect.h);
   ctx.clearRect(0, 0, rect.w, rect.h);
   ctx.fillStyle = '#fff';
@@ -184,19 +211,26 @@ export function drawSharpText(
   width: number,
   height: number,
 ): void {
-  // All background patches first, so none covers a neighbouring line's text.
+  // All background patches first, so none covers a neighbouring line's
+  // text. One per word: a word that is not redrawn stays as the camera shows
+  // it. The margins cover the camera's blur halo but stay small, so a line
+  // set close above that is not redrawn keeps its descenders.
   for (const line of lines) {
     const h = line.box.y1 - line.box.y0;
-    // Cover the camera's blurred text, halo included.
-    const padX = 0.3 * h,
-      padY = 0.2 * h;
-    ctx.fillStyle = css(line.background);
-    ctx.fillRect(
-      (line.box.x0 - padX) * width,
-      (line.box.y0 - padY) * height,
-      (line.box.x1 - line.box.x0 + 2 * padX) * width,
-      (h + 2 * padY) * height,
-    );
+    const padX = 0.25 * h,
+      padY = 0.12 * h;
+    const g = ctx.createLinearGradient(line.box.x0 * width, 0, line.box.x1 * width, 0);
+    g.addColorStop(0, css(line.background[0]));
+    g.addColorStop(1, css(line.background[1]));
+    ctx.fillStyle = g;
+    for (const w of line.words) {
+      ctx.fillRect(
+        (w.box.x0 - padX) * width,
+        (line.box.y0 - padY) * height,
+        (w.box.x1 - w.box.x0 + 2 * padX) * width,
+        (h + 2 * padY) * height,
+      );
+    }
   }
   for (const line of lines) {
     ctx.fillStyle = css(line.ink);

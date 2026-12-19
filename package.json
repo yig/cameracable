@@ -19,7 +19,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm run test",
-    "eval": "vitest run --config vitest.eval.config.ts"
+    "eval": "vitest run --config vitest.eval.config.ts",
+    "eval:real": "uv run eval/replay/prepare.py && node eval/replay/run.mjs && uv run eval/replay/score.py"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -28,6 +29,7 @@
     "eslint": "^10.17.0",
     "globals": "^17.15.0",
     "jpeg-js": "^0.4.4",
+    "playwright": "1.63.0",
     "pngjs": "^7.0.0",
     "prettier": "^3.10.3",
     "typescript": "^6.0.3",

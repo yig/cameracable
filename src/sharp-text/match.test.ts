@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   blurredMatch,
   chooseFonts,
+  columnMatch,
   gaussianBlur,
   harmonizeSizes,
   inkBound,
   inkRows,
   ncc,
+  verifiedSpan,
 } from './match';
 
 describe('inkRows', () => {
@@ -89,5 +91,30 @@ describe('inkBound', () => {
   });
   it('keeps letters separated by narrow gaps', () => {
     expect(inkBound(mask, w, h, 7, 22, 'start', 4)).toBe(8);
+  });
+});
+
+describe('columnMatch', () => {
+  it('scores each word of a line on its own columns', () => {
+    const w = 30,
+      h = 6;
+    const observed = new Float32Array(w * h),
+      rendered = new Float32Array(w * h);
+    for (let y = 1; y < 5; y++) {
+      observed[y * w + 4] = rendered[y * w + 4] = 1; // a word that matches
+      observed[y * w + 20] = 1; // an icon the font draws elsewhere
+      rendered[1 * w + 24] = rendered[1 * w + 25] = 1;
+    }
+    expect(columnMatch(observed, rendered, w, h, 0, 10)).toBeGreaterThan(0.9);
+    expect(columnMatch(observed, rendered, w, h, 15, 30)).toBeLessThan(0.3);
+  });
+});
+
+describe('verifiedSpan', () => {
+  it('drops failures at the ends and rejects the line for one in the middle', () => {
+    expect(verifiedSpan([false, true, true, false])).toEqual([1, 3]);
+    expect(verifiedSpan([true, false, true])).toBeNull();
+    expect(verifiedSpan([false, false])).toBeNull();
+    expect(verifiedSpan([true])).toEqual([0, 1]);
   });
 });

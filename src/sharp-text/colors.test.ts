@@ -32,6 +32,12 @@ describe('inkColors', () => {
     expect(c.ink).toEqual([250, 250, 250]);
   });
 
+  it('handles a line with hundreds of thousands of pixels', () => {
+    const img = image(600, 300, [255, 255, 255], [0, 0, 0]);
+    const c = inkColors(img, { x0: 0, y0: 0, x1: 600, y1: 300 })!;
+    expect(c.ink).toEqual([0, 0, 0]);
+  });
+
   it('gives up on a flat patch', () => {
     const img = image(20, 10, [100, 100, 100], [100, 100, 100]);
     expect(inkColors(img, { x0: 0, y0: 0, x1: 20, y1: 10 })).toBeNull();

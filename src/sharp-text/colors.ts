@@ -29,8 +29,8 @@ const luma = (r: number, g: number, b: number) => (0.2126 * r + 0.7152 * g + 0.0
 /**
  * Text and background colours inside `rect`: two clusters of brightness, the
  * larger one the background. Edge pixels of the strokes are blends of the
- * two, so the ink colour comes from the most extreme quarter of its cluster
- * and the background from the half of its cluster farthest from the ink.
+ * two, so the ink colour comes from the stroke cores near its cluster's extreme
+ * and the background from the middle band of its cluster.
  */
 export function inkColors(img: Pixels, rect: PixelRect): InkColors | null {
   const lum: number[] = [];
@@ -44,8 +44,14 @@ export function inkColors(img: Pixels, rect: PixelRect): InkColors | null {
   }
   if (lum.length < 8) return null;
   // Two-means on brightness, started at the extremes.
-  let lo = Math.min(...lum);
-  let hi = Math.max(...lum);
+  // A loop, not Math.min(...lum): a line at high resolution has more pixels
+  // than a call can take arguments.
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const v of lum) {
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
   if (hi - lo < 1e-3) return null;
   let split = (lo + hi) / 2;
   for (let iter = 0; iter < 10; iter++) {
@@ -71,16 +77,25 @@ export function inkColors(img: Pixels, rect: PixelRect): InkColors | null {
   const light: number[] = [];
   lum.forEach((v, k) => (v < split ? dark : light).push(k));
   const darkInk = dark.length <= light.length;
-  // Stroke edges blend into the background cluster too: keep its half
-  // farthest from the ink.
-  const bgSet = (darkInk ? light : dark)
-    .sort((a, b) => (darkInk ? lum[b]! - lum[a]! : lum[a]! - lum[b]!))
-    .slice(0, Math.max(1, Math.ceil((darkInk ? light : dark).length / 2)));
+  // The background's typical colour: stroke edges blend into its cluster
+  // on the ink side and noise spreads it on the other, so average the band
+  // from 25% to 75% of the way out from the ink (sorted by brightness).
+  const bgAll = (darkInk ? light : dark).sort((a, b) =>
+    darkInk ? lum[a]! - lum[b]! : lum[b]! - lum[a]!,
+  );
+  const bgSet = bgAll.slice(
+    Math.floor(bgAll.length * 0.25),
+    Math.max(1, Math.ceil(bgAll.length * 0.75)),
+  );
   const inkSet = darkInk ? dark : light;
   if (inkSet.length === 0) return null;
-  // Most extreme quarter of the ink cluster.
+  // The stroke cores: from 5% to 30% of the way in from the ink cluster's
+  // extreme (blends with the background lie beyond; noise lies before).
   inkSet.sort((a, b) => (darkInk ? lum[a]! - lum[b]! : lum[b]! - lum[a]!));
-  const core = inkSet.slice(0, Math.max(1, Math.ceil(inkSet.length / 4)));
+  const core = inkSet.slice(
+    Math.floor(inkSet.length * 0.05),
+    Math.max(1, Math.ceil(inkSet.length * 0.3)),
+  );
   const mean = (set: number[]): Rgb => {
     const s: Rgb = [0, 0, 0];
     for (const k of set) for (let c = 0; c < 3; c++) s[c] = s[c]! + img.rgba[idx[k]! + c]!;
