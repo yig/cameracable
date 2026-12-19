@@ -3,3 +3,4 @@ coverage/
 package-lock.json
 src/gl/sr-weights.ts
 src/gl/sr-golden.json
+**/.venv/
