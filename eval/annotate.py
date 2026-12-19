@@ -1,16 +1,25 @@
+# /// script
+# requires-python = ">=3.10"
+# dependencies = [
+#     "numpy>=1.24",
+#     "opencv-python-headless>=4.8",
+# ]
+# ///
 """Annotate eval/real/<screen>/view*.{jpg,png} by registering screen.png to
 each photo: SIFT + RANSAC homography, refined with ECC, then each side moved
 onto the visible lit edge where there is one. Writes <view>.json (corners in
 pixel-edge coordinates, TL TR BR BL) and verification images. A letterboxed
 screenshot is annotated by its content, the part to project.
 
-Usage: python3 eval/annotate.py eval/real eval/out   (needs opencv-python)"""
+Usage: uv run eval/annotate.py [photos dir] [output dir]
+(defaults: eval/real and eval/out next to this script)"""
 import json, sys, glob, os
 import cv2
 import numpy as np
 
-ROOT = sys.argv[1]
-OUT = sys.argv[2]
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "real")
+OUT = sys.argv[2] if len(sys.argv) > 2 else os.path.join(HERE, "out")
 os.makedirs(OUT, exist_ok=True)
 cv2.setRNGSeed(0)
 FLAGS = cv2.IMREAD_COLOR | cv2.IMREAD_IGNORE_ORIENTATION  # match jpeg-js

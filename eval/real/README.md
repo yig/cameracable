@@ -53,8 +53,8 @@ and to annotate corners by matching; the videos are for tracking over time.
 
 ## Annotating corners
 
-`python3 eval/annotate.py eval/real eval/out` (needs `opencv-python`)
-writes the sidecars for every photo. It crops any black bars off
+`uv run eval/annotate.py` writes the sidecars for every photo (uv installs
+OpenCV from the script's inline metadata). It crops any black bars off
 `screen.png`, registers it to the photo (SIFT and RANSAC, refined with ECC),
 then moves each side onto the screen's visible lit edge, since a homography
 fitted to the content is off by a few pixels at the border (residual lens
