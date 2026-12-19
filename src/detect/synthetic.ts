@@ -3,7 +3,7 @@
  * Everything is deterministic (seeded noise).
  */
 import { apply, invert, squareToQuad, type Quad } from '../geometry/homography';
-import { createGray, type GrayImage } from './image';
+import { boxBlur, createGray, type GrayImage } from './image';
 
 export interface SceneOptions {
   width: number;
@@ -21,6 +21,10 @@ export interface SceneOptions {
   distractors?: Array<[number, number, number, number, number]>;
   /** Width of a dark bezel around the screen, in unit-square fraction. */
   bezel?: number;
+  /** Camera notch cut into the top edge: [u0, u1, depth] in unit-square fractions. */
+  notch?: [number, number, number];
+  /** Box-blur radius applied after rendering (defocus), in pixels. */
+  blur?: number;
   noise?: number;
   seed?: number;
   /** Supersampling factor per axis for anti-aliased edges. */
@@ -63,6 +67,7 @@ export function renderScene(o: SceneOptions): GrayImage {
     if (u < -b || u > 1 + b || v < -b || v > 1 + b) return bg;
     if (u < 0 || u > 1 || v < 0 || v > 1) return 8; // bezel
     if (radius > 0 && outsideRoundedCorner(u, v, radius)) return b > 0 ? 8 : bg;
+    if (o.notch && u > o.notch[0] && u < o.notch[1] && v < o.notch[2]) return b > 0 ? 8 : bg;
     for (const [u0, v0, u1, v1] of o.content ?? []) {
       if (u >= u0 && u < u1 && v >= v0 && v < v1) return contentLevel;
     }
@@ -81,7 +86,7 @@ export function renderScene(o: SceneOptions): GrayImage {
       img.data[y * o.width + x] = Math.max(0, Math.min(255, Math.round(v)));
     }
   }
-  return img;
+  return o.blur ? boxBlur(img, o.blur) : img;
 }
 
 function outsideRoundedCorner(u: number, v: number, r: number): boolean {

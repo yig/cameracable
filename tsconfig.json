@@ -15,5 +15,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "vite.config.ts", "eslint.config.js"]
+  "include": ["src", "eval", "vite.config.ts", "vitest.eval.config.ts", "eslint.config.js"]
 }

@@ -23,6 +23,7 @@ npm install          # once
 npm run dev          # dev server on http://localhost:5173
 npm run dev:https    # HTTPS dev server, for testing on a phone
 npm run check        # typecheck + lint + format check + tests: run before every commit
+npm run eval         # detection benchmark: run after any change to src/detect/
 npm run build        # production build to dist/
 ```
 
@@ -64,5 +65,7 @@ npm run build        # production build to dist/
   real browser. Playwright with Chromium can use a fake camera
   (`--use-fake-device-for-media-stream`, `--use-file-for-fake-video-capture`)
   for automated checks.
-- Detection quality is measured against a dataset of real screen photos
-  (issue #14) once it exists.
+- Detection quality is measured by `npm run eval` (see `eval/` and the
+  architecture document). A detection change must keep it passing; add a
+  scene for any new case you fix, and real photos to `eval/real/` when you
+  have them.

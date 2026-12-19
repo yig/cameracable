@@ -57,6 +57,38 @@ describe('detectScreen', () => {
     expect(errorPx(d.quad, phone)).toBeLessThan(2);
   });
 
+  it('includes dim status and navigation bars in a phone screen', () => {
+    const phone: Quad = [
+      [190, 30],
+      [300, 40],
+      [290, 250],
+      [180, 235],
+    ];
+    const d = detect({
+      screen: phone,
+      cornerRadius: 0.09,
+      bezel: 0.02,
+      contentLevel: 60,
+      content: [
+        [0, 0, 1, 0.08],
+        [0, 0.9, 1, 1],
+      ],
+    });
+    expect(errorPx(d.quad, phone)).toBeLessThan(1.5);
+  });
+
+  it('includes a dark title bar against a lit wall', () => {
+    const d = detect({
+      screen: tilted,
+      background: 140,
+      screenLevel: 235,
+      bezel: 0.025,
+      content: [[0, 0, 1, 0.08]],
+      contentLevel: 70,
+    });
+    expect(errorPx(d.quad, tilted)).toBeLessThan(1.5);
+  });
+
   it('copes with a lit room (bright background) and a dark bezel', () => {
     const d = detect({ screen: tilted, background: 140, screenLevel: 235, bezel: 0.03, noise: 6 });
     expect(errorPx(d.quad, tilted)).toBeLessThan(1.5);

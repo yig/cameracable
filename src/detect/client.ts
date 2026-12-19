@@ -1,8 +1,8 @@
 import type { Quad } from '../geometry/homography';
 import type { DetectResponse, RefineResponse, WorkerRequest, WorkerResponse } from './protocol';
 
-/** Width of the frame sent to the detector, in pixels. */
-export const DETECT_WIDTH = 480;
+import { DETECT_WIDTH_PX } from './constants';
+
 /** Largest frame width used for sub-pixel refinement. */
 export const REFINE_MAX_WIDTH = 2048;
 
@@ -45,7 +45,7 @@ export class DetectorClient {
   /** Send the current frame if no detection is running and enough time has passed. */
   maybeDetect(video: HTMLVideoElement, previous: Quad | null, now = performance.now()): void {
     if (this.busy || now - this.lastSent < this.intervalMs) return;
-    const frame = grab(this.small, video, DETECT_WIDTH);
+    const frame = grab(this.small, video, DETECT_WIDTH_PX);
     if (!frame) return;
     this.busy = true;
     this.lastSent = now;

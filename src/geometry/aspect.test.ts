@@ -1,53 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { Point, Quad } from './homography';
+import type { Quad } from './homography';
+import { projectRectangle } from './projection';
 import { estimateAspect, snapAspect } from './aspect';
 
-type Vec3 = [number, number, number];
-
-function rotation(yaw: number, pitch: number, roll: number): (v: Vec3) => Vec3 {
-  const [cy, sy, cp, sp, cr, sr] = [
-    Math.cos(yaw),
-    Math.sin(yaw),
-    Math.cos(pitch),
-    Math.sin(pitch),
-    Math.cos(roll),
-    Math.sin(roll),
-  ];
-  return ([x, y, z]) => {
-    // roll (z), then pitch (x), then yaw (y)
-    const a = x * cr - y * sr;
-    const b0 = x * sr + y * cr;
-    const b = b0 * cp - z * sp;
-    const c = b0 * sp + z * cp;
-    return [a * cy + c * sy, b, -a * sy + c * cy];
-  };
-}
-
-/** Project a w×h rectangle posed in front of a pinhole camera. */
-function project(
-  w: number,
-  h: number,
-  pose: { yaw: number; pitch: number; roll: number; dist: number; offset?: [number, number] },
-  f: number,
-  W: number,
-  H: number,
-): Quad {
-  const rot = rotation(pose.yaw, pose.pitch, pose.roll);
-  const [ox, oy] = pose.offset ?? [0, 0];
-  const corners: Vec3[] = [
-    [-w / 2, -h / 2, 0],
-    [w / 2, -h / 2, 0],
-    [w / 2, h / 2, 0],
-    [-w / 2, h / 2, 0],
-  ];
-  return corners.map((c) => {
-    const [x, y, z] = rot(c);
-    const X = x + ox;
-    const Y = y + oy;
-    const Z = z + pose.dist;
-    return [W / 2 + (f * X) / Z, H / 2 + (f * Y) / Z] as Point;
-  }) as unknown as Quad;
-}
+const project = projectRectangle;
 
 const W = 1920;
 const H = 1080;

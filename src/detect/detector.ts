@@ -2,6 +2,7 @@ import type { Quad } from '../geometry/homography';
 import { isConvex, orderCorners } from '../geometry/quad';
 import { brightComponents, type Component } from './components';
 import { boxBlur, histogram, otsuThreshold, sumInPolygon, type GrayImage } from './image';
+import { refineQuad } from './refine';
 import {
   convexHull,
   distToSegment,
@@ -76,7 +77,8 @@ export function detectScreen(gray: GrayImage, options: DetectOptions = {}): Dete
   }
 
   candidates.sort((a, b) => b.score - a.score);
-  const best = preferEnclosing(candidates);
+  const chosen = preferEnclosing(candidates);
+  const best = chosen ? { ...chosen, quad: grow(gray, chosen.quad) } : undefined;
   const minConfidence = options.minConfidence ?? 0.35;
   const normalized = candidates.map((c) => ({ ...c, quad: scaleQuad(c.quad, 1 / w, 1 / h) }));
   return {
@@ -164,7 +166,7 @@ function preferEnclosing(sorted: Candidate[]): Candidate | undefined {
         c !== best &&
         c.confidence >= 0.8 * best.confidence &&
         signedArea(c.quad) > 1.03 * signedArea(best.quad) &&
-        best.quad.every((p) => insideConvex(expand(c.quad, 1.02), p))
+        best.quad.every((p) => insideConvex(expand(c.quad, 1.02 + 3 / meanRadius(c.quad)), p))
       ) {
         best = c;
         changed = true;
@@ -172,6 +174,36 @@ function preferEnclosing(sorted: Candidate[]): Candidate | undefined {
     }
   }
   return best;
+}
+
+/**
+ * Push each side outwards to the screen's real border. Dim parts of a
+ * screen (a dark title bar, a phone's status and navigation bars) often fall
+ * below every brightness threshold; an edge search reaching mostly outwards
+ * (up to 15% of the screen's longer side) finds the border beyond them.
+ */
+function grow(img: GrayImage, quad: Quad): Quad {
+  const size = Math.max(averageSide(quad, 0), averageSide(quad, 1));
+  const r = refineQuad(img, quad, {
+    samplesPerSide: 24,
+    searchInner: 4,
+    searchOuter: Math.max(4, 0.15 * size),
+    maxShift: Math.max(6, 0.25 * size),
+  });
+  return r ? r.quad : quad;
+}
+
+/** Average length of the horizontal (0) or vertical (1) sides. */
+function averageSide(q: Quad, which: 0 | 1): number {
+  const d = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  return which === 0 ? (d(q[0], q[1]) + d(q[3], q[2])) / 2 : (d(q[0], q[3]) + d(q[1], q[2])) / 2;
+}
+
+/** Mean distance of the corners from their centroid. */
+function meanRadius(quad: Quad): number {
+  const cx = quad.reduce((s, p) => s + p[0], 0) / 4;
+  const cy = quad.reduce((s, p) => s + p[1], 0) / 4;
+  return Math.max(1, quad.reduce((s, p) => s + Math.hypot(p[0] - cx, p[1] - cy), 0) / 4);
 }
 
 function insideConvex(quad: Quad, p: Pt): boolean {

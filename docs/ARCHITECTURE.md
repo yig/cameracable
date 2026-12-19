@@ -70,17 +70,35 @@ everything unit-testable in Node.
    brightness contrast with a ring just outside, size, frame-border contact
    and closeness to the previous result. A candidate that encloses a nearly
    as good one wins, so a dark title bar does not split the screen.
+5. The winner's sides are pushed outwards to the real border: an edge search
+   reaching mostly outwards (up to 15% of the screen's longer side) finds
+   dim parts that fell below every threshold, such as a phone's status and
+   navigation bars or a dark title bar against a lit wall.
 
 When the tracker locks, one frame at up to 2048 px wide goes to the worker for
 **sub-pixel refinement** (`src/detect/refine.ts`): about 40 short brightness
-profiles across each side locate the edge (gradient peak with a parabola fit,
-all steps of the majority sign so content edges are ignored), a robust line is
-fitted per side, and neighbouring lines are intersected.
+profiles across each side locate the edge, a robust line is fitted per side
+(seeded by the two-point line most edge points agree with, so a notch cannot
+drag it), and neighbouring lines are intersected. Along each profile the
+border is the outermost darkening step before the image brightens again
+(slide → dark bar → black bezel, then the room), located by a parabola fit to
+the gradient peak; steps must clear a noise floor taken from the profile.
 
 `src/detect/synthetic.ts` renders seeded synthetic scenes with a known screen
 for tests and evaluation.
 
-(Issues #4, #8.)
+### Evaluation (`eval/`)
+
+`npm run eval` runs the whole detection pipeline (`src/detect/pipeline.ts`:
+detect at 480 px, refine at full resolution, as the app does) on 18
+pinhole-projected synthetic scenes at 1280×720, laptops, phones and a tablet
+under various poses and conditions, and on any real photos in `eval/real/`
+(see its README). It prints corner error in full-resolution pixels and aspect
+error, and fails unless every scored scene is within 2 px, the median is
+under 0.75 px and the aspect error is under 3%. Known limitations are listed
+with an issue number and reported but not scored. CI runs it.
+
+(Issues #4, #8, #14.)
 
 ### 3. Tracking (`src/track/`)
 
@@ -174,6 +192,7 @@ src/
   quality/            Image statistics and correction parameters
   platform/           Browser feature detection
   ui/                 Overlay, corner handles, controls
+eval/                 Detection benchmark: synthetic scenes and real photos
 docs/                 Design documents
 .github/workflows/    CI and GitHub Pages deploy
 ```
