@@ -1,6 +1,7 @@
 import './style.css';
 import { App } from './app/app';
 import { byId } from './app/dom';
+import { registerServiceWorker, setupInstallButton } from './pwa/install';
 import {
   browserEnv,
   detectCapabilities,
@@ -24,6 +25,9 @@ function showUnsupported(caps: Capability[]): void {
   byId('stage').hidden = true;
   byId('start').hidden = true;
 }
+
+registerServiceWorker();
+setupInstallButton(byId<HTMLButtonElement>('install'));
 
 const caps = detectCapabilities(browserEnv());
 if (missingRequired(caps).length > 0) {

@@ -39,6 +39,10 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the technical design.
 In desktop Chrome with several displays, **Choose display…** picks which one
 to present on.
 
+The app can be installed (**Install app** in Chrome and Edge, or Add to Home
+Screen in Safari) and then works offline: after the first visit everything it
+needs is cached on the device.
+
 ## Status
 
 Early development. Progress is tracked in

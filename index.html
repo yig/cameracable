@@ -8,11 +8,15 @@
       name="description"
       content="Point a camera at any screen and show it straightened and full screen on a projector."
     />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <title>CameraCable</title>
   </head>
   <body>
     <header class="toolbar">
       <strong class="brand">CameraCable</strong>
+      <button id="install" type="button" hidden>Install app</button>
       <button id="start" type="button">Start camera</button>
       <label class="control" hidden>
         <span>Camera</span>

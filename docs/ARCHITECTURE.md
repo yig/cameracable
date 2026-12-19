@@ -166,6 +166,18 @@ Presentation uses the Fullscreen API, the Screen Wake Lock API, an idle
 cursor hide and, on desktop Chrome, the Window Management API to put the
 output on the projector while controls stay on the primary display. (Issue #7.)
 
+### 7. Installable and offline (`src/pwa/`, `public/`)
+
+A web app manifest and icons make the app installable. The service worker
+(`src/pwa/sw.ts`) is built to `sw.js` at the site root by a small Vite plugin
+(`precachePlugin` in `vite.config.ts`) that fills in the list of every built
+and public file. Installing it caches the whole app; pages are fetched from
+the network first (so updates arrive) with the cache as the offline
+fallback, and hashed assets come from the cache. A new build has new file
+names, hence a new cache version, and the old cache is deleted on
+activation. The service worker is registered in production builds only.
+(Issue #16.)
+
 ## Conventions
 
 - **Coordinates.** Corners and homographies use **normalized video
@@ -203,6 +215,8 @@ src/
   quality/            Image statistics and correction parameters
   platform/           Browser feature detection
   ui/                 Overlay, corner handles, controls
+  pwa/                Service worker and install prompt
+public/               Manifest and icons, copied to the site root
 eval/                 Detection benchmark: synthetic scenes and real photos
 docs/                 Design documents
 .github/workflows/    CI and GitHub Pages deploy

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#111"/>
+  <!-- The screen as the camera sees it: a warped quad... -->
+  <path d="M96 150 L300 118 L318 330 L84 300 Z" fill="none" stroke="#5b8cff" stroke-width="18" stroke-linejoin="round" stroke-dasharray="36 22"/>
+  <!-- ...and straightened. -->
+  <rect x="196" y="214" width="236" height="158" rx="10" fill="#f4f4f4"/>
+  <rect x="222" y="244" width="120" height="14" rx="7" fill="#111"/>
+  <rect x="222" y="276" width="164" height="14" rx="7" fill="#111"/>
+  <rect x="222" y="308" width="96" height="14" rx="7" fill="#111"/>
+</svg>
