@@ -9,6 +9,10 @@ import { rgbaToGray } from '../detect/image';
 import type { DetectResponse } from '../detect/protocol';
 import { Renderer } from '../gl/renderer';
 import { TextReader } from '../ocr/reader';
+import { drawSharpText } from '../sharp-text/fonts';
+import { ChangeWatcher, thumbDifference } from '../sharp-text/change';
+import { linesFromOcr, type StyledLine } from '../sharp-text/layout';
+import { styleLines } from '../sharp-text/sharp-text';
 import { Tracker } from '../track/tracker';
 import { KeepAwake } from '../platform/wake-lock';
 import { Enhancer } from '../quality/enhancer';
@@ -80,6 +84,12 @@ export class App {
   private readonly moireToggle = byId<HTMLInputElement>('reduce-moire');
   private readonly denoiseToggle = byId<HTMLInputElement>('denoise');
   private readonly sharpenToggle = byId<HTMLInputElement>('sharpen');
+  private readonly superResToggle = byId<HTMLInputElement>('super-res');
+  private readonly sharpTextToggle = byId<HTMLInputElement>('sharp-text');
+  /** Notices slide changes, to drop sharp text and redo it on the new content. */
+  private readonly contentWatcher = new ChangeWatcher(CONTENT_CHANGE);
+  private sharpTextBusy = false;
+  private lastContentCheck = 0;
   private readonly enhancer = new Enhancer();
   private lastStats = 0;
   private readonly aspectSelect = byId<HTMLSelectElement>('aspect-select');
@@ -121,6 +131,10 @@ export class App {
     this.lockButton.addEventListener('click', () => this.toggleLock());
     this.calibrateButton.addEventListener('click', () => this.toggleCalibration());
     this.readTextButton.addEventListener('click', () => void this.readText());
+    this.sharpTextToggle.addEventListener('change', () => {
+      if (this.sharpTextToggle.checked) void this.makeSharpText();
+      else this.renderer?.setOverlay(null);
+    });
     byId('close-text').addEventListener('click', () => this.textPanel.close());
     byId('copy-text').addEventListener('click', () => {
       void navigator.clipboard?.writeText(this.textOutput.value).catch(() => undefined);
@@ -295,11 +309,13 @@ export class App {
         denoise: this.denoiseToggle.checked,
         descreen: this.moireToggle.checked ? 1 : 0,
         sharpen: this.sharpenToggle.checked ? 0.5 : 0,
+        superResolve: this.superResToggle.checked,
         color: this.enhancer.color,
         field: this.enhancer.field,
       };
       if (!renderer.render(frame)) return;
       this.updateStats(renderer);
+      this.watchContent(renderer);
       // With a projector window the canvas has the projector's shape.
       const size = renderer.canvasSize;
       const shown = size ? size.width / size.height : renderer.aspect;
@@ -533,11 +549,7 @@ export class App {
       this.setMessage('Start the camera first.');
       return;
     }
-    const canvas = document.createElement('canvas');
-    canvas.width = frame.width;
-    canvas.height = frame.height;
-    const pixels = new ImageData(new Uint8ClampedArray(frame.rgba), frame.width, frame.height);
-    canvas.getContext('2d')!.putImageData(pixels, 0, 0);
+    const canvas = toCanvas(frame);
     this.readTextButton.disabled = true;
     this.setMessage('Reading text… (the first time loads about 3 MB)');
     try {
@@ -552,6 +564,68 @@ export class App {
       this.setMessage(`Could not read text: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       this.readTextButton.disabled = false;
+    }
+  }
+
+  /**
+   * Recognize the text on the screen and redraw each legible line crisply
+   * over the camera image, in the installed font that best matches it.
+   */
+  private async makeSharpText(): Promise<void> {
+    const renderer = this.renderer;
+    const frame = renderer?.readOutput();
+    const thumb = renderer?.readStats();
+    if (!renderer || !frame || !thumb) {
+      this.setMessage('Start the camera first.');
+      this.sharpTextToggle.checked = false;
+      return;
+    }
+    if (this.sharpTextBusy) return;
+    this.sharpTextBusy = true;
+    this.contentWatcher.reset(thumb.rgba);
+    this.setMessage(
+      this.textReader.loaded ? 'Finding text…' : 'Finding text… (the first time loads about 3 MB)',
+    );
+    try {
+      const page = await this.textReader.readLayout(toCanvas(frame));
+      const lines = await styleLines(frame, linesFromOcr(page, frame.width, frame.height));
+      if (!this.sharpTextToggle.checked || this.renderer !== renderer) return;
+      // The screen changed while reading: this text is stale, read again.
+      const now = renderer.readStats();
+      if (now && thumbDifference(now.rgba, thumb.rgba) >= CONTENT_CHANGE) {
+        renderer.setOverlay(null);
+        this.sharpTextBusy = false;
+        void this.makeSharpText();
+        return;
+      }
+      renderer.setOverlay(lines.length ? (ctx, w, h) => drawSharpText(ctx, lines, w, h) : null);
+      this.setMessage(
+        lines.length
+          ? `Sharp text: ${lines.length} line${lines.length > 1 ? 's' : ''} redrawn in ${fontSummary(lines)}.`
+          : 'Sharp text: no clear text found.',
+      );
+    } catch (err) {
+      this.setMessage(`Could not read text: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      this.sharpTextBusy = false;
+    }
+  }
+
+  /** With sharp text on: drop it when the content changes, redo it once it holds still. */
+  private watchContent(renderer: Renderer): void {
+    const now = performance.now();
+    if (!this.sharpTextToggle.checked || this.sharpTextBusy || now - this.lastContentCheck < 500) {
+      return;
+    }
+    this.lastContentCheck = now;
+    const thumb = renderer.readStats();
+    if (!thumb) return;
+    const state = this.contentWatcher.update(thumb.rgba);
+    if (state === 'changing') {
+      renderer.setOverlay(null);
+      this.setMessage('Screen changed: sharp text off until it holds still.');
+    } else if (state === 'settled') {
+      void this.makeSharpText();
     }
   }
 
@@ -606,7 +680,8 @@ export class App {
 
   private showInfo(): void {
     const fps = this.fps.rate;
-    this.info.textContent = `${this.trackText}${fps ? ` · rendering ${Math.round(fps)} fps` : ''}`;
+    const sr = this.renderer?.superResolved ? ' · super-resolved ×2' : '';
+    this.info.textContent = `${this.trackText}${fps ? ` · rendering ${Math.round(fps)} fps` : ''}${sr}`;
   }
 
   private async populateCameras(): Promise<void> {
@@ -654,4 +729,28 @@ export class App {
   protected setMessage(text: string): void {
     this.message.textContent = text;
   }
+}
+
+/** Thumbnail difference that counts as new screen content (see ChangeWatcher). */
+const CONTENT_CHANGE = 0.04;
+
+/** RGBA pixels (row 0 at the top) on a 2D canvas, for text recognition. */
+function toCanvas(frame: { width: number; height: number; rgba: Uint8Array }): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = frame.width;
+  canvas.height = frame.height;
+  const pixels = new ImageData(new Uint8ClampedArray(frame.rgba), frame.width, frame.height);
+  canvas.getContext('2d')!.putImageData(pixels, 0, 0);
+  return canvas;
+}
+
+/** The fonts used, most lines first, e.g. "Georgia (bold) and Arial". */
+function fontSummary(lines: StyledLine[]): string {
+  const counts = new Map<string, number>();
+  for (const l of lines) {
+    const name = (l.family.match(/"([^"]+)"/)?.[1] ?? l.family) + (l.weight === 700 ? ' bold' : '');
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  const names = [...counts].sort((a, b) => b[1] - a[1]).map(([n]) => n);
+  return names.length > 2 ? `${names.slice(0, 2).join(', ')} and others` : names.join(' and ');
 }

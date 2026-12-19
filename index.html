@@ -118,6 +118,17 @@
             <input id="sharpen" type="checkbox" checked />
             <span>Sharpen</span>
           </label>
+          <label class="control" title="Add detail when the projector shows the image enlarged">
+            <input id="super-res" type="checkbox" checked />
+            <span>Super-resolution</span>
+          </label>
+          <label
+            class="control"
+            title="Redraw recognized text crisply in the closest installed font"
+          >
+            <input id="sharp-text" type="checkbox" />
+            <span>Sharp text</span>
+          </label>
         </div>
       </div>
 
@@ -293,6 +304,19 @@
         <dd>Smooths out camera grain while keeping edges sharp.</dd>
         <dt>Sharpen</dt>
         <dd>Makes text crisper without bright halos around letters.</dd>
+        <dt>Super-resolution</dt>
+        <dd>
+          When the projector shows the image larger than the camera captured it, a small neural
+          network running on this device adds the detail that plain enlarging would blur. It takes
+          over from Sharpen while it is active.
+        </dd>
+        <dt>Sharp text</dt>
+        <dd>
+          Reads the text on the screen and redraws each clearly legible line crisply, in the
+          installed font, size and colours that match it best. It disappears when the screen changes
+          and comes back a second or two after it holds still. Text it is unsure of stays as the
+          camera shows it.
+        </dd>
       </dl>
     </div>
 

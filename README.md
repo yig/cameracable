@@ -32,6 +32,15 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the technical design.
 Tesseract.js running on the device) and shows it ready to copy. The first use
 downloads about 3 MB from this site; nothing leaves the device.
 
+**Sharp text** goes further: it redraws each clearly legible line crisply
+over the camera image, in the installed font, weight, size and colours that
+best match it. It is dropped as soon as the screen's content changes and
+found again once the new content holds still (about a second or two on a
+laptop). Lines on busy backgrounds, and text the recognizer is unsure of,
+stay as the camera shows them. When the projector shows the image larger
+than the camera captured it, a small neural network (**Super-resolution**)
+adds the detail plain upscaling would blur.
+
 If the screen is hard to find (other bright things in view, a dark screen),
 press **Calibrate** and open the calibration page it names
 (`calibrate.html`) on the screen you are sharing. That page turns the screen
@@ -70,8 +79,8 @@ next. Progress is tracked in
   corners, dark and bright surroundings, color, moiré, denoising, a detection
   benchmark
 - **Future**: done: installable offline app, projector window, calibration
-  page, text recognition, sharpening. Open: sharp text re-rendering, ML
-  detection and super-resolution, WebGPU with FFT moiré removal
+  page, text recognition, sharpening, ML super-resolution, sharp text
+  re-rendering. Open: ML detection, WebGPU with FFT moiré removal
 
 ## Development
 

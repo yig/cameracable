@@ -3,15 +3,20 @@ import { fitRect, outputSize } from '../geometry/layout';
 import { averageSides, roughAspect, toPixels } from '../geometry/quad';
 import { NO_CORRECTION, type ColorCorrection } from '../quality/color';
 import { FLAT_FIELD, type FieldCoeffs } from '../quality/flatfield';
-import { Pass } from './pass';
+import { Pass, type Viewport } from './pass';
 import chromaSource from './shaders/chroma.frag.glsl?raw';
 import sharpenSource from './shaders/sharpen.frag.glsl?raw';
+import { SuperResolution } from './super-resolution';
 import colorSource from './shaders/color.frag.glsl?raw';
 import copySource from './shaders/copy.frag.glsl?raw';
+import overlaySource from './shaders/overlay.frag.glsl?raw';
 import presentSource from './shaders/present.frag.glsl?raw';
 import temporalSource from './shaders/temporal.frag.glsl?raw';
 import warpSource from './shaders/warp.frag.glsl?raw';
-import { RenderTarget, VideoTexture } from './target';
+import { createTexture, RenderTarget, VideoTexture } from './target';
+
+/** Paints an overlay on a transparent 2D canvas of the given size. */
+export type OverlayDrawer = (ctx: CanvasRenderingContext2D, width: number, height: number) => void;
 
 const MAX_OUTPUT = 3840;
 /** Width of the downsampled copy read back for image statistics. */
@@ -34,8 +39,13 @@ export interface Enhancement {
   denoise: boolean;
   /** Colour-moiré suppression, 0 (off) to 1. */
   descreen: number;
-  /** Contrast-adaptive sharpening, 0 (off) to 1. */
+  /** Halo-free sharpening, 0 (off) to 1 (used when not super-resolving). */
   sharpen: number;
+  /**
+   * ×2 super-resolution when the output is shown larger than it was
+   * captured (it replaces sharpening then: the model sharpens too).
+   */
+  superResolve: boolean;
   color: ColorCorrection;
   /** Smooth brightness falloff across the screen (divided out). */
   field: FieldCoeffs;
@@ -54,6 +64,11 @@ export class Renderer {
   private readonly corrected: RenderTarget;
   private readonly sharpened: RenderTarget;
   private readonly sharpen: Pass;
+  private readonly sr: SuperResolution | null;
+  /** The last enhanced image presented (for readOutput). */
+  private lastOutput: RenderTarget | null = null;
+  /** Whether the last frame was super-resolved. */
+  superResolved = false;
   private readonly chromaA: RenderTarget;
   private readonly chromaB: RenderTarget;
   private readonly chroma: Pass;
@@ -66,6 +81,11 @@ export class Renderer {
   private readonly color: Pass;
   private readonly copy: Pass;
   private readonly present: Pass;
+  private readonly overlayPass: Pass;
+  private readonly overlayTexture: WebGLTexture;
+  private overlay: OverlayDrawer | null = null;
+  /** Size the overlay texture was last drawn at ('' = needs drawing). */
+  private overlaySize = '';
   private readonly maxOutput: number;
   /** Aspect ratio of the last rendered output. */
   aspect = 16 / 9;
@@ -79,6 +99,7 @@ export class Renderer {
     denoise: true,
     descreen: 1,
     sharpen: 0.5,
+    superResolve: true,
     color: NO_CORRECTION,
     field: FLAT_FIELD,
   };
@@ -100,6 +121,7 @@ export class Renderer {
     // downscaling present pass.
     this.sharpened = new RenderTarget(gl, true);
     this.sharpen = new Pass(gl, sharpenSource, 'sharpen');
+    this.sr = SuperResolution.supported(gl) ? new SuperResolution(gl) : null;
     this.chromaA = new RenderTarget(gl);
     this.chromaB = new RenderTarget(gl);
     this.chroma = new Pass(gl, chromaSource, 'chroma');
@@ -112,6 +134,8 @@ export class Renderer {
     this.color = new Pass(gl, colorSource, 'color');
     this.copy = new Pass(gl, copySource, 'copy');
     this.present = new Pass(gl, presentSource, 'present');
+    this.overlayPass = new Pass(gl, overlaySource, 'overlay');
+    this.overlayTexture = createTexture(gl);
     this.maxOutput = Math.min(MAX_OUTPUT, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number);
   }
 
@@ -176,15 +200,29 @@ export class Renderer {
         p.float('uWhite', e.color.white);
         p.floats('uField', e.field);
       });
-      this.sharpened.resize(size.width, size.height);
-      this.sharpen.run(this.sharpened, (p) => {
-        p.texture('uImage', this.corrected.texture);
-        p.vec2('uTexel', 1 / size.width, 1 / size.height);
-        p.float('uAmount', e.sharpen);
-      });
-      this.sharpened.updateMipmaps();
-      output = this.sharpened;
+      // Shown larger than it was captured: super-resolve instead of
+      // sharpening (the model sharpens too; doing both overshoots).
+      this.resizeCanvas();
+      const shown = fitRect(this.gl.drawingBufferWidth, this.gl.drawingBufferHeight, this.aspect);
+      const upscale = shown.width / size.width;
+      this.superResolved =
+        e.superResolve && this.sr !== null && upscale > 1.25 && 2 * size.width <= this.maxOutput;
+      if (this.superResolved) {
+        output = this.sr!.run(this.corrected);
+      } else {
+        this.sharpened.resize(size.width, size.height);
+        this.sharpen.run(this.sharpened, (p) => {
+          p.texture('uImage', this.corrected.texture);
+          p.vec2('uTexel', 1 / size.width, 1 / size.height);
+          p.float('uAmount', e.sharpen);
+        });
+        this.sharpened.updateMipmaps();
+        output = this.sharpened;
+      }
+    } else {
+      this.superResolved = false;
     }
+    this.lastOutput = output;
 
     this.resizeCanvas();
     const gl = this.gl;
@@ -194,7 +232,38 @@ export class Renderer {
     gl.clear(gl.COLOR_BUFFER_BIT);
     const rect = fitRect(gl.drawingBufferWidth, gl.drawingBufferHeight, this.aspect);
     this.present.run(null, (p) => p.texture('uImage', output.texture), rect);
+    if (this.overlay) this.drawOverlay(this.overlay, rect);
     return true;
+  }
+
+  /**
+   * Draw something over the presented image (sharp text), at the canvas's
+   * resolution: `draw` paints a transparent canvas the size of the shown
+   * image, and is called again whenever that size changes. Null removes it.
+   */
+  setOverlay(draw: OverlayDrawer | null): void {
+    this.overlay = draw;
+    this.overlaySize = '';
+  }
+
+  private drawOverlay(draw: OverlayDrawer, rect: Viewport): void {
+    const gl = this.gl;
+    const key = `${rect.width}x${rect.height}`;
+    if (key !== this.overlaySize) {
+      this.overlaySize = key;
+      const canvas = document.createElement('canvas');
+      canvas.width = rect.width;
+      canvas.height = rect.height;
+      draw(canvas.getContext('2d')!, rect.width, rect.height);
+      gl.bindTexture(gl.TEXTURE_2D, this.overlayTexture);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    }
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    this.overlayPass.run(null, (p) => p.texture('uImage', this.overlayTexture), rect);
+    gl.disable(gl.BLEND);
   }
 
   /** Blend the warped frame into the running average; returns the result. */
@@ -235,13 +304,13 @@ export class Renderer {
   }
 
   /**
-   * The straightened (and, if enabled, enhanced) image at full output
-   * resolution, as RGBA bytes with row 0 at the top. Call after `render`;
+   * The straightened (and, if enabled, enhanced and super-resolved) image
+   * as last presented, as RGBA bytes with row 0 at the top. Call after `render`;
    * this stalls the GPU, so use it only on demand (text recognition).
    */
   readOutput(): { width: number; height: number; rgba: Uint8Array } | null {
-    const target = this.enhancement.enabled ? this.sharpened : this.warped;
-    if (target.width === 0) return null;
+    const target = this.lastOutput;
+    if (!target || target.width === 0) return null;
     return { width: target.width, height: target.height, rgba: target.read() };
   }
 
@@ -265,6 +334,7 @@ export class Renderer {
       this.sharpen,
       this.copy,
       this.present,
+      this.overlayPass,
     ]) {
       p.dispose();
     }
@@ -279,6 +349,8 @@ export class Renderer {
     ]) {
       t.dispose();
     }
+    this.sr?.dispose();
+    this.gl.deleteTexture(this.overlayTexture);
     this.video.dispose();
   }
 }

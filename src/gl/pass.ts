@@ -64,6 +64,15 @@ export class Pass {
     this.gl.uniform1fv(this.location(name), Array.from(values));
   }
 
+  vec4s(name: string, values: ArrayLike<number>): void {
+    this.gl.uniform4fv(this.location(name), Array.from(values));
+  }
+
+  /** Upload an array of column-major 4×4 matrices. */
+  mat4s(name: string, columnMajor: ArrayLike<number>): void {
+    this.gl.uniformMatrix4fv(this.location(name), false, Array.from(columnMajor));
+  }
+
   vec2(name: string, x: number, y: number): void {
     this.gl.uniform2f(this.location(name), x, y);
   }
