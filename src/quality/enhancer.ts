@@ -77,10 +77,11 @@ export class Enhancer {
 
   update(rgba: Uint8Array, width: number, height: number): void {
     const img = rgbaToLinear(rgba, width, height);
+    const clipped = clippedPixels(rgba);
     const cal = this.calibration;
     if (cal) {
       // Calibrated: only the black level comes from the content.
-      const est = estimateColor(flatten(img, cal.field));
+      const est = estimateColor(flatten(img, cal.field), clipped);
       const black = Math.min(est.black, 0.35 * cal.white);
       this.color = {
         gains: cal.gains,
@@ -91,7 +92,7 @@ export class Enhancer {
     }
     // Even out the brightness first, then judge white and black on the result.
     const field = fitFlatField(img);
-    const color = estimateColor(flatten(img, field));
+    const color = estimateColor(flatten(img, field), clipped);
     // Jump straight to the first estimate, then ease towards later ones.
     if (this.primed) {
       this.color = blendCorrection(this.color, color, BLEND);
@@ -109,4 +110,14 @@ export class Enhancer {
     this.field = FLAT_FIELD;
     this.primed = false;
   }
+}
+
+/** Pixels where the camera saturated any channel (RGBA bytes). */
+function clippedPixels(rgba: Uint8Array): Uint8Array {
+  const out = new Uint8Array(rgba.length / 4);
+  for (let p = 0; p < out.length; p++) {
+    const i = 4 * p;
+    out[p] = Math.max(rgba[i]!, rgba[i + 1]!, rgba[i + 2]!) >= 254 ? 1 : 0;
+  }
+  return out;
 }

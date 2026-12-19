@@ -31,6 +31,8 @@ function frame(content: (x: number, y: number) => number): Uint8Array {
 const white = frame(() => 1);
 /** A dark slide: mostly near-black with a few bright coloured blocks. */
 const darkSlide = frame((x, y) => (x > 10 && x < 30 && y > 10 && y < 20 ? 0.9 : 0.04));
+/** The same slide under room light, which lifts everything. */
+const hazySlide = frame((x, y) => 0.3 + 0.7 * (x > 10 && x < 30 && y > 10 && y < 20 ? 0.9 : 0.04));
 
 describe('Enhancer.calibrate', () => {
   it('measures white balance and falloff from a white frame', () => {
@@ -51,7 +53,9 @@ describe('Enhancer.calibrate', () => {
     for (let i = 0; i < 5; i++) e.update(darkSlide, W, H);
     expect(e.color.gains).toEqual(before.gains);
     expect(e.color.white).toBe(before.white);
-    expect(e.color.black).toBeGreaterThan(0);
+    expect(e.color.black).toBe(0);
+    for (let i = 0; i < 10; i++) e.update(hazySlide, W, H);
+    expect(e.color.black).toBeGreaterThan(0.05);
   });
 
   it('forgets the calibration on reset', () => {

@@ -56,6 +56,31 @@ describe('estimateColor', () => {
     expect(c.gains).toEqual([1, 1, 1]);
   });
 
+  it('white-balances a flattened white above 1 unless the camera clipped it', () => {
+    // Flat-fielding lifts unclipped background above 1; only the camera's
+    // own clipping (the mask) says which pixels to distrust.
+    const img = slide([1, 0.9, 0.75], 1.15);
+    const none = new Uint8Array(img.width * img.height);
+    const c = estimateColor(img, none);
+    expect(c.gains[2] / c.gains[0]).toBeCloseTo(1 / 0.75, 1);
+    expect(estimateColor(img, none.fill(1)).gains).toEqual([1, 1, 1]);
+  });
+
+  it('keeps dark grey text grey', () => {
+    // Text at 12% of white is plausible content, not haze to remove.
+    const c = estimateColor(slide([1, 1, 1], 0.8, 0.12));
+    const text = 0.12 * 0.8 + 0.06;
+    expect(applyCorrection(c, [text, text, text])[0]).toBeGreaterThan(0.08);
+  });
+
+  it('removes haze that lifts the darkest content well above black', () => {
+    const img = slide([1, 1, 1], 0.6);
+    for (let i = 0; i < img.data.length; i++) img.data[i]! += 0.25;
+    const c = estimateColor(img);
+    expect(c.black).toBeGreaterThan(0.1);
+    expect(applyCorrection(c, [0.26, 0.26, 0.26])[0]).toBeLessThan(0.2);
+  });
+
   it('does not lift the blacks of a dark slide by much', () => {
     // Mostly dark grey content with a little white text.
     const w = 32;

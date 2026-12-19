@@ -10,11 +10,15 @@ Brightness (luma) only. The shown image is found as the non-black area; each
 gain and offset are fitted, since camera colour is not what is measured.
 Compare settings with each other, not with an absolute target.
 
+Colour is scored separately: mean CIE76 ΔE between the shown image and the
+truth, both shrunk 16× (so alignment error hardly matters), with no fitting.
+It shows whether white balance and levels match the real screen.
+
 Usage: uv run eval/replay/score.py"""
 import json, os
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view as windows
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, '..', 'out', 'replay')
@@ -49,6 +53,55 @@ def align(a, g, tile=64, r=4):
     return out
 
 
+def srgb_to_linear(c):
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def lab(im):
+    rgb = srgb_to_linear(np.asarray(im.convert('RGB'), np.float64) / 255)
+    m = np.array([[0.4124, 0.3576, 0.1805], [0.2126, 0.7152, 0.0722], [0.0193, 0.1192, 0.9505]])
+    xyz = rgb @ m.T / np.array([0.9505, 1, 1.089])
+    f = np.where(xyz > 0.008856, np.cbrt(xyz), 7.787 * xyz + 16 / 116)
+    return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2])], -1)
+
+
+def delta_e(shown, truth):
+    size = (max(1, shown.width // 16), max(1, shown.height // 16))
+    return float(np.linalg.norm(lab(shown.resize(size, Image.BOX)) - lab(truth.resize(size, Image.BOX)), axis=-1).mean())
+
+
+def font(size, bold=False):
+    for name in (['DejaVuSans-Bold.ttf', 'Arial Bold.ttf', 'arialbd.ttf'] if bold else ['DejaVuSans.ttf', 'Arial.ttf', 'arial.ttf']):
+        for d in ('', '/usr/share/fonts/truetype/dejavu/', '/Library/Fonts/', '/System/Library/Fonts/Supplemental/'):
+            try:
+                return ImageFont.truetype(d + name, size)
+            except OSError:
+                pass
+    return ImageFont.load_default()
+
+
+def sheet(panels, overview, crop, path, zoom=2):
+    """Labelled grid: each setting's crop zoomed (nearest), then where the crop is."""
+    w, h = (crop[2] - crop[0]) * zoom, (crop[3] - crop[1]) * zoom
+    pad, lab_h, cols = 12, 62, 3
+    rows = (len(panels) + 1 + cols - 1) // cols
+    out = Image.new('RGB', (cols * (w + pad) + pad, rows * (lab_h + h + pad) + pad), 'white')
+    d = ImageDraw.Draw(out)
+    big, small = font(22, True), font(18)
+    for i, (title, sub, im) in enumerate(panels + [('Where the crop is', '', None)]):
+        x, y = pad + (i % cols) * (w + pad), pad + (i // cols) * (lab_h + h + pad)
+        d.text((x, y), title, fill='black', font=big)
+        d.text((x, y + 30), sub, fill=(90, 90, 90), font=small)
+        if im is None:
+            r = w / overview.width
+            t = overview.resize((w, round(overview.height * r)), Image.LANCZOS)
+            ImageDraw.Draw(t).rectangle([crop[0] * r, crop[1] * r, crop[2] * r, crop[3] * r], outline='red', width=3)
+            out.paste(t, (x, y + lab_h))
+        else:
+            out.paste(im.crop(crop).resize((w, h), Image.NEAREST), (x, y + lab_h))
+    out.save(path)
+
+
 def ssim(a, b, k=7):
     A, B = windows(a, (k, k))[::3, ::3], windows(b, (k, k))[::3, ::3]
     ma, mb = A.mean((2, 3)), B.mean((2, 3))
@@ -58,7 +111,7 @@ def ssim(a, b, k=7):
     return float((((2 * ma * mb + c1) * (2 * cov + c2)) / ((ma ** 2 + mb ** 2 + c1) * (va + vb + c2))).mean())
 
 
-def detail_crop(g, w=480, h=270):
+def detail_crop(g, w=480, h=300):
     """The crop with the most fine detail (text) in the ground truth."""
     gy, gx = np.abs(np.diff(g, axis=0))[:, :-1], np.abs(np.diff(g, axis=1))[:-1]
     e = gy + gx
@@ -75,15 +128,18 @@ report = json.load(open(os.path.join(OUT, 'results.json')))
 lines = ['# Real-photo replay', '', f"Projector size {report['size'][0]}×{report['size'][1]}, browser {report['results'][0]['browser'] if report['results'] else '?'}.", '',
          'Luma PSNR (dB) and SSIM against the ground-truth screenshot, after per-tile alignment and a gain/offset fit. Higher is better; compare columns within a row.', '',
          '| photo | ' + ' | '.join(LABELS[t] for t in TAGS) + ' |', '|---|' + '---|' * len(TAGS)]
+colour = ['', '## Colour', '', 'Mean ΔE (CIE76) against the truth at 1/16 size, no fitting: white balance and levels. Lower is better; about 2 is barely visible.', '',
+          '| photo | ' + ' | '.join(LABELS[t] for t in TAGS) + ' |', '|---|' + '---|' * len(TAGS)]
 notes = []
 for r in report['results']:
     name = r['name']
     truth = Image.open(os.path.join(OUT, f'{name}_truth.png'))
-    box, cells, crops = None, [], []
+    box, cells, crops, des, panels = None, [], [], [], []
     for tag in TAGS:
         path = os.path.join(OUT, f'{name}_{tag}.png')
         if not os.path.exists(path):
             cells.append('–')
+            des.append('–')
             continue
         shot = Image.open(path).convert('RGB')
         s = luma(shot)
@@ -97,18 +153,19 @@ for r in report['results']:
         a = align(s[y0:y1, x0:x1], g)
         k = np.linalg.lstsq(np.stack([a.ravel(), np.ones(a.size)], 1), g.ravel(), rcond=None)[0]
         a = np.clip(a * k[0] + k[1], 0, 1)
-        cells.append(f'{10 * np.log10(1 / ((a - g) ** 2).mean()):.2f} / {ssim(a, g):.3f}')
-        crops.append(shot.crop((x0 + crop[0], y0 + crop[1], x0 + crop[2], y0 + crop[3])))
-    crops.append(truth_rgb.crop(crop))
-    w, h = crops[0].size
-    sheet = Image.new('RGB', (w * 2 + 8, h * ((len(crops) + 1) // 2) + 8 * ((len(crops) - 1) // 2)), (255, 0, 0))
-    for i, c in enumerate(crops):
-        sheet.paste(c, ((i % 2) * (w + 8), (i // 2) * (h + 8)))
-    sheet.save(os.path.join(OUT, f'{name}_compare.png'))
+        psnr, sim = 10 * np.log10(1 / ((a - g) ** 2).mean()), ssim(a, g)
+        shown = shot.crop(box)
+        de = delta_e(shown, truth_rgb)
+        cells.append(f'{psnr:.2f} / {sim:.3f}')
+        des.append(f'{de:.1f}')
+        panels.append((LABELS[tag].capitalize(), f'PSNR {psnr:.2f} dB   SSIM {sim:.3f}   ΔE {de:.1f}', shown))
+    panels.append(('Ground truth', 'reference', truth_rgb))
+    sheet(panels, panels[0][2], crop, os.path.join(OUT, f'{name}_compare.png'))
     lines.append(f'| {name} | ' + ' | '.join(cells) + ' |')
+    colour.append(f'| {name} | ' + ' | '.join(des) + ' |')
     notes.append(f"- **{name}**: {r.get('sharpText')} ({r.get('sharpTextSeconds', 0):.1f} s)" + (f"; page errors: {r['errors']}" if r.get('errors') else ''))
-lines += ['', '## Sharp text', '', *notes, '',
-          'Comparison images: `<photo>_compare.png`, cropped where the truth has the most detail: '
-          + ', '.join(LABELS[t] for t in TAGS) + ', then the ground truth (left to right, top to bottom).', '']
+lines += colour + ['', '## Sharp text', '', *notes, '',
+          'Comparison images: `<photo>_compare.png`, each setting and the ground truth cropped where the truth has the most detail, '
+          'shown at 2× without smoothing, with scores.', '']
 open(os.path.join(OUT, 'report.md'), 'w').write('\n'.join(lines))
 print('\n'.join(lines))

@@ -259,7 +259,13 @@ Statistics that span the whole image (white point, brightness model) change
 slowly, so twice a second the renderer draws its mipmapped warped image into a
 128 px wide target and reads that back; `src/quality/` turns it into
 correction parameters (in linear light) that ease towards each new estimate.
-The color pass applies them every frame. Mipmaps on the warped and corrected
+The color pass applies them every frame. White is the mean colour of the
+brightest tenth of the pixels the camera did not clip. Clipping is judged on
+the camera's bytes, not on the flattened image, where the flat field lifts
+unclipped background above 1. The black level only removes haze: the
+darkest pixels minus 15% of white, since slide text is often dark grey and
+the 128 px image blurs text into grey anyway. `npm run eval:real` scores
+colour against the real photos (mean ΔE). Mipmaps on the warped and corrected
 images also anti-alias the preview when it is drawn smaller than the output. That is the main thing WebGPU compute would
 improve, along with FFT moiré filtering and ML inference.
 

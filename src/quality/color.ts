@@ -55,9 +55,24 @@ export const luma = (r: number, g: number, b: number): number =>
  * Screens mostly show a white (or light) background, so the white point is
  * the mean colour of the brightest pixels. If those are strongly coloured
  * (a full-screen photo or coloured slide) the white balance is left neutral
- * rather than guessed. The black level is a low percentile of luma.
+ * rather than guessed.
+ *
+ * The black level removes haze (room light on the screen, camera flare),
+ * which lifts everything by a similar amount. It cannot be told apart from
+ * dark content that is really dark grey, as slide text often is, so only
+ * darkness beyond `GREY_ALLOWANCE` of white counts as haze. The darkest
+ * pixels give it, not a percentile of all of them: in the small statistics
+ * image, text is blurred into grey and would look like haze.
+ *
+ * `clipped` marks pixels where the camera saturated a channel. Pass it when
+ * `img` has been flat-fielded, since flattening lifts unclipped pixels
+ * above 1 and hides which ones were clipped. Without it, pixels with a
+ * channel near 1 count as clipped. Clipped pixels say nothing about the
+ * colour of white, and choosing the bright band only among unclipped pixels
+ * keeps the band from being just the few near-whites tinted away from the
+ * channel that clips first.
  */
-export function estimateColor(img: RgbImage): ColorCorrection {
+export function estimateColor(img: RgbImage, clipped?: Uint8Array): ColorCorrection {
   const n = img.width * img.height;
   if (n === 0) return NO_CORRECTION;
   const lum = new Float32Array(n);
@@ -66,29 +81,31 @@ export function estimateColor(img: RgbImage): ColorCorrection {
   }
   const sorted = Float32Array.from(lum).sort();
   const pct = (q: number) => sorted[Math.min(n - 1, Math.floor(q * (n - 1)))]!;
+  const isClipped = clipped
+    ? (p: number) => clipped[p] !== 0
+    : (p: number) => Math.max(img.data[3 * p]!, img.data[3 * p + 1]!, img.data[3 * p + 2]!) > 0.995;
 
-  // Brightest 10%, ignoring clipped pixels where a channel is saturated.
-  const cut = pct(0.9);
+  // Brightest 10% of the unclipped pixels.
+  const open: number[] = [];
+  for (let p = 0; p < n; p++) if (!isClipped(p)) open.push(lum[p]!);
+  open.sort((a, b) => a - b);
+  const cut = open.length > 0 ? open[Math.floor(0.9 * (open.length - 1))]! : Infinity;
   let r = 0;
   let g = 0;
   let b = 0;
   let count = 0;
   for (let p = 0; p < n; p++) {
-    if (lum[p]! < cut) continue;
-    const pr = img.data[3 * p]!;
-    const pg = img.data[3 * p + 1]!;
-    const pb = img.data[3 * p + 2]!;
-    if (Math.max(pr, pg, pb) > 0.995) continue;
-    r += pr;
-    g += pg;
-    b += pb;
+    if (lum[p]! < cut || isClipped(p)) continue;
+    r += img.data[3 * p]!;
+    g += img.data[3 * p + 1]!;
+    b += img.data[3 * p + 2]!;
     count++;
   }
-  if (count === 0) {
-    // Everything bright is clipped: neutral gains, levels only.
+  // Too few unclipped bright pixels to judge the colour of white.
+  if (count < Math.max(4, 0.01 * n)) {
     return {
       gains: [1, 1, 1],
-      black: clampBlack(pct(0.01), pct(0.99)),
+      black: hazeLevel(pct(0.001), pct(0.99)),
       white: Math.max(0.3, pct(0.99)),
     };
   }
@@ -106,13 +123,16 @@ export function estimateColor(img: RgbImage): ColorCorrection {
   if (trust > 0 && r > 0 && g > 0 && b > 0) {
     gains = [r, g, b].map((c) => 1 + trust * (maxC / c - 1)) as [number, number, number];
   }
-  const white = Math.max(0.3, Math.min(1, luma(r * gains[0], g * gains[1], b * gains[2])));
-  return { gains, black: clampBlack(pct(0.01), white), white };
+  const white = Math.max(0.3, luma(r * gains[0], g * gains[1], b * gains[2]));
+  return { gains, black: hazeLevel(pct(0.001), white), white };
 }
 
-function clampBlack(black: number, white: number): number {
+/** How dark, as a fraction of white, the darkest content may plausibly be. */
+const GREY_ALLOWANCE = 0.15;
+
+function hazeLevel(darkest: number, white: number): number {
   // Never lift more than a third of the range: dark slides must stay dark.
-  return Math.max(0, Math.min(black, white * 0.35));
+  return Math.max(0, Math.min(darkest - GREY_ALLOWANCE * white, white * 0.35));
 }
 
 /** Exponential smoothing between corrections, so changes never flicker. */

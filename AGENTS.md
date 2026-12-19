@@ -77,8 +77,9 @@ npm run build        # production build to dist/
 real app: a fake camera showing the photo, its true corners, Present mode at
 projector size (1920×1080). It screenshots each enhancement setting, turns
 on Sharp text, and scores the screenshots against the ground-truth
-screenshots. It writes `eval/out/replay/report.md` (scores, the fonts Sharp
-text matched, how long it took) and `<photo>_compare.png` crops. It needs
+screenshots. It writes `eval/out/replay/report.md` (sharpness and colour
+scores, the fonts Sharp text matched, how long it took) and
+`<photo>_compare.png` labelled crops of every setting. It needs
 `uv` for the Python steps, and uses the installed Google Chrome where there
 is one (`npx playwright install chromium` otherwise).
 
