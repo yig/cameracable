@@ -11,6 +11,8 @@ export interface SceneOptions {
   /** Screen corners in pixels, TL TR BR BL. */
   screen: Quad;
   background?: number;
+  /** A desk or floor: rows from this fraction of the height down use another level. */
+  floor?: [number, number];
   screenLevel?: number;
   /** Dark rectangles in screen (unit-square) coordinates: [u0, v0, u1, v1]. */
   content?: Array<[number, number, number, number]>;
@@ -64,7 +66,9 @@ export function renderScene(o: SceneOptions): GrayImage {
     }
     const [u, v] = apply(inv, [x, y]);
     const b = bezel;
-    if (u < -b || u > 1 + b || v < -b || v > 1 + b) return bg;
+    if (u < -b || u > 1 + b || v < -b || v > 1 + b) {
+      return o.floor && y >= o.floor[0] * o.height ? o.floor[1] : bg;
+    }
     if (u < 0 || u > 1 || v < 0 || v > 1) return 8; // bezel
     if (radius > 0 && outsideRoundedCorner(u, v, radius)) return b > 0 ? 8 : bg;
     if (o.notch && u > o.notch[0] && u < o.notch[1] && v < o.notch[2]) return b > 0 ? 8 : bg;

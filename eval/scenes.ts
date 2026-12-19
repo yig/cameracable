@@ -82,6 +82,11 @@ const variants: Variant[] = [
     { background: 140, screenLevel: 235, bezel: 0.025, noise: 6 },
   ),
   laptop(
+    'laptop, against a bright wall',
+    { yaw: -0.25, pitch: 0.1, roll: 0.02, dist: 30 },
+    { background: 230, floor: [0.72, 110], screenLevel: 240, bezel: 0.005 },
+  ),
+  laptop(
     'laptop, desk lamp in view',
     { yaw: 0.3, pitch: 0.15, roll: 0, dist: 34 },
     { distractors: [[1100, 40, 1200, 160, 255]] },
@@ -112,7 +117,6 @@ const variants: Variant[] = [
       ],
       contentLevel: 200,
     },
-    'brightness detector cannot see dark screens (#22)',
   ),
   phone('phone, portrait, facing', { yaw: 0.05, pitch: 0.05, roll: 0.02, dist: 30 }),
   phone('phone, portrait, tilted back', { yaw: 0.2, pitch: 0.5, roll: 0.05, dist: 28 }),
@@ -121,6 +125,11 @@ const variants: Variant[] = [
     'phone, with notch',
     { yaw: 0.25, pitch: 0.3, roll: 0.02, dist: 28 },
     { notch: [0.35, 0.65, 0.035] },
+  ),
+  phone(
+    'phone, dark mode on a desk',
+    { yaw: 0.15, pitch: 0.45, roll: -0.1, dist: 30 },
+    { background: 120, screenLevel: 35, contentLevel: 190, content: [[0.1, 0.2, 0.9, 0.23]] },
   ),
   {
     name: 'phone, landscape',

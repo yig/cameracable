@@ -89,6 +89,31 @@ describe('detectScreen', () => {
     expect(errorPx(d.quad, tilted)).toBeLessThan(1.5);
   });
 
+  it('finds a dark-mode screen from its edges', () => {
+    const d = detect({
+      screen: tilted,
+      screenLevel: 45,
+      content: [[0.1, 0.2, 0.6, 0.24]],
+      contentLevel: 200,
+    });
+    expect(errorPx(d.quad, tilted)).toBeLessThan(1.5);
+  });
+
+  it('finds a screen as bright as the wall behind it from its edges', () => {
+    const d = detect({
+      screen: tilted,
+      background: 230,
+      floor: [0.92, 110],
+      screenLevel: 240,
+      bezel: 0.005,
+      content: slides,
+      contentLevel: 70,
+    });
+    // The 1.5 px bezel blurs into the edge at this size; the full-resolution
+    // refinement then settles it (see the benchmark's bright-wall scene).
+    expect(errorPx(d.quad, tilted)).toBeLessThan(4);
+  });
+
   it('copes with a lit room (bright background) and a dark bezel', () => {
     const d = detect({ screen: tilted, background: 140, screenLevel: 235, bezel: 0.03, noise: 6 });
     expect(errorPx(d.quad, tilted)).toBeLessThan(1.5);

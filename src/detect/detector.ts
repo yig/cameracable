@@ -2,6 +2,7 @@ import type { Quad } from '../geometry/homography';
 import { isConvex, orderCorners } from '../geometry/quad';
 import { brightComponents, type Component } from './components';
 import { boxBlur, histogram, otsuThreshold, sumInPolygon, type GrayImage } from './image';
+import { edgeCandidates, type EdgeCandidate } from './edges';
 import { refineQuad } from './refine';
 import {
   convexHull,
@@ -41,6 +42,46 @@ export interface DetectOptions {
 
 const MAX_COMPONENTS_PER_THRESHOLD = 4;
 
+/** Brightness results below this confidence also try the edge detector. */
+const EDGE_FALLBACK_BELOW = 0.6;
+
+/**
+ * The edge detector's pick: among the candidates nearly as well supported as
+ * the best, the largest (a screen's outline encloses the rectangles of its
+ * content), with the same size, border and continuity terms as brightness
+ * candidates. Edge evidence alone is trusted a little less.
+ */
+function bestEdgeCandidate(
+  img: GrayImage,
+  sharp: GrayImage,
+  previous: Quad | null,
+): Candidate | null {
+  const all = edgeCandidates(img).filter((c) => anglesReasonable(c.quad));
+  const top = all[0]?.confidence ?? 0;
+  let pick: EdgeCandidate | null = null;
+  for (const c of all) {
+    if (c.confidence < 0.9 * top) break;
+    if (!pick || signedArea(c.quad) > signedArea(pick.quad)) pick = c;
+  }
+  if (!pick) return null;
+  const confidence = 0.9 * pick.confidence * sizeAndBorder(img, pick.quad);
+  if (!(confidence > 0)) return null;
+  // Hough lines are quantized to 1° and 1 px; fit the sides properly.
+  const fitted = refineQuad(sharp, pick.quad, {
+    samplesPerSide: 24,
+    searchInner: 4,
+    searchOuter: 4,
+    maxShift: 6,
+  });
+  const quad = fitted ? fitted.quad : pick.quad;
+  return {
+    quad,
+    confidence,
+    score: confidence * continuity(img, quad, previous),
+    threshold: 0,
+  };
+}
+
 /**
  * Find the screen: the most rectangular region that is clearly brighter than
  * its surroundings. Pure function of a grayscale frame (typically ~480 px
@@ -78,7 +119,14 @@ export function detectScreen(gray: GrayImage, options: DetectOptions = {}): Dete
 
   candidates.sort((a, b) => b.score - a.score);
   const chosen = preferEnclosing(candidates);
-  const best = chosen ? { ...chosen, quad: grow(gray, chosen.quad) } : undefined;
+  let best = chosen ? { ...chosen, quad: grow(gray, chosen.quad) } : undefined;
+  // A dark screen or one against a bright surface leaves no clean bright
+  // region; then look for the screen's outline in the edges instead.
+  if (!chosen || chosen.confidence < EDGE_FALLBACK_BELOW) {
+    const edge = bestEdgeCandidate(blurred, gray, prevPx);
+    if (edge) candidates.push(edge);
+    if (edge && (!chosen || edge.confidence > chosen.confidence)) best = edge;
+  }
   const minConfidence = options.minConfidence ?? 0.35;
   const normalized = candidates.map((c) => ({ ...c, quad: scaleQuad(c.quad, 1 / w, 1 / h) }));
   return {
@@ -113,7 +161,6 @@ function evaluateComponent(
 
   const quadArea = signedArea(quad);
   if (quadArea <= 0) return null;
-  const imgArea = img.width * img.height;
 
   // How well the region fills the quad (1 for a clean rectangle).
   const ratio = hullArea / quadArea;
@@ -122,16 +169,7 @@ function evaluateComponent(
   // Screens are brighter than what surrounds them.
   const contrastScore = clamp01((ringContrast(img, quad) - 8) / 56);
 
-  const frac = quadArea / imgArea;
-  const sizeScore = smoothstep(0.01, 0.06, frac) * (frac > 0.97 ? 0.3 : 1);
-
-  // Corners on the frame border usually mean the screen is cut off.
-  const borderHits = quad.filter(
-    ([x, y]) => x < 1.5 || y < 1.5 || x > img.width - 1.5 || y > img.height - 1.5,
-  ).length;
-  const borderScore = Math.pow(0.75, borderHits);
-
-  const confidence = rectScore * contrastScore * sizeScore * borderScore;
+  const confidence = rectScore * contrastScore * sizeAndBorder(img, quad);
   if (!(confidence > 0)) return null;
   // Tie-break: the edge is located most accurately by a threshold halfway
   // between the brightness just inside and just outside it.
@@ -140,15 +178,28 @@ function evaluateComponent(
   const halfStep = Math.max(8, Math.abs(inner - outer) / 2);
   const mid = (inner + outer) / 2;
   const offMid = Number.isFinite(mid) ? Math.min(1, Math.abs(threshold - mid) / halfStep) : 1;
-  let score = confidence * (1 - 0.05 * offMid);
-  if (previous) {
-    const diag = Math.hypot(img.width, img.height);
-    const d =
-      quad.reduce((s, p, i) => s + Math.hypot(p[0] - previous[i]![0], p[1] - previous[i]![1]), 0) /
-      4;
-    score *= 1 + 0.5 * Math.exp(-Math.pow(d / (0.02 * diag), 2));
-  }
+  const score = confidence * (1 - 0.05 * offMid) * continuity(img, quad, previous);
   return { quad, score, confidence };
+}
+
+/** Penalties for a tiny or whole-frame quad and for corners on the frame border. */
+function sizeAndBorder(img: GrayImage, quad: Quad): number {
+  const frac = signedArea(quad) / (img.width * img.height);
+  const sizeScore = smoothstep(0.01, 0.06, frac) * (frac > 0.97 ? 0.3 : 1);
+  // Corners on the frame border usually mean the screen is cut off.
+  const borderHits = quad.filter(
+    ([x, y]) => x < 1.5 || y < 1.5 || x > img.width - 1.5 || y > img.height - 1.5,
+  ).length;
+  return sizeScore * Math.pow(0.75, borderHits);
+}
+
+/** Score bonus (up to 1.5×) for staying close to the previous result. */
+function continuity(img: GrayImage, quad: Quad, previous: Quad | null): number {
+  if (!previous) return 1;
+  const diag = Math.hypot(img.width, img.height);
+  const d =
+    quad.reduce((s, p, i) => s + Math.hypot(p[0] - previous[i]![0], p[1] - previous[i]![1]), 0) / 4;
+  return 1 + 0.5 * Math.exp(-Math.pow(d / (0.02 * diag), 2));
 }
 
 /**

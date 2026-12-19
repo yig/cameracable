@@ -37,7 +37,7 @@ flowchart LR
     STATS[Image statistics<br/>~1 Hz small readback] -->|uniforms| FILT
   end
   subgraph Detection worker
-    DET[Find bright quad<br/>threshold, hull, line fit] --> REF[Sub-pixel refine]
+    DET[Find bright quad<br/>threshold, hull, line fit<br/>or edge outline] --> REF[Sub-pixel refine]
   end
   VID -->|downscaled ImageBitmap<br/>a few times / s| DET
   REF -->|corners + confidence| TRK
@@ -74,6 +74,17 @@ everything unit-testable in Node.
    reaching mostly outwards (up to 15% of the screen's longer side) finds
    dim parts that fell below every threshold, such as a phone's status and
    navigation bars or a dark title bar against a lit wall.
+6. When no bright region is convincing (confidence below 0.6), the **edge
+   detector** (`src/detect/edges.ts`) looks for the screen's outline
+   instead: a dark-mode screen barely brighter than the room, or a screen
+   against a wall as bright as itself. Sobel gradients are thinned and
+   voted into a Hough transform (each pixel only near its own gradient
+   orientation); quads are formed from two pairs of roughly opposite lines
+   and scored by how much of each side is backed by edge pixels of
+   consistent polarity, with a penalty when an edge carries on past a corner
+   (a desk edge crossing the frame is not a screen side). Among the
+   best-supported quads the largest wins, since a screen's outline encloses
+   its content's rectangles; its sides are then fitted at sub-pixel accuracy.
 
 When the tracker locks, one frame at up to 2048 px wide goes to the worker for
 **sub-pixel refinement** (`src/detect/refine.ts`): about 40 short brightness
@@ -98,7 +109,7 @@ error, and fails unless every scored scene is within 2 px, the median is
 under 0.75 px and the aspect error is under 3%. Known limitations are listed
 with an issue number and reported but not scored. CI runs it.
 
-(Issues #4, #8, #14.)
+(Issues #4, #8, #14, #22.)
 
 ### 3. Tracking (`src/track/`)
 
