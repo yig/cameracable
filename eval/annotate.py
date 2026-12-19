@@ -1,7 +1,8 @@
 """Annotate eval/real/<screen>/view*.{jpg,png} by registering screen.png to
 each photo: SIFT + RANSAC homography, refined with ECC, then each side moved
 onto the visible lit edge where there is one. Writes <view>.json (corners in
-pixel-edge coordinates, TL TR BR BL) and verification images.
+pixel-edge coordinates, TL TR BR BL) and verification images. A letterboxed
+screenshot is annotated by its content, the part to project.
 
 Usage: python3 eval/annotate.py eval/real eval/out   (needs opencv-python)"""
 import json, sys, glob, os
@@ -44,11 +45,21 @@ def ecc_refine(src, dst, H, scale):
     return W.astype(np.float64) @ S, cc
 
 
-def corners_of(H, w, h):
-    # Screenshot pixel-edge corners in OpenCV centre coordinates, mapped, then
-    # shifted back to pixel-edge coordinates in the photo.
-    c = np.float64([[-0.5, -0.5], [w - 0.5, -0.5], [w - 0.5, h - 0.5], [-0.5, h - 0.5]])
+def corners_of(H, w, h, x0=0, y0=0):
+    # Corners of the screenshot box [x0, w) x [y0, h) in pixel-edge coordinates,
+    # moved to OpenCV centre coordinates, mapped, then shifted back to
+    # pixel-edge coordinates in the photo.
+    c = np.float64([[x0, y0], [w, y0], [w, h], [x0, h]]) - 0.5
     return cv2.perspectiveTransform(c[None], H)[0] + 0.5
+
+
+def content_box(shot):
+    """The screenshot minus any black letterbox or pillarbox bars: the part
+    that should be projected, so the part whose corners we annotate."""
+    g = gray(shot)
+    ys = np.where(g.max(1) > 8)[0]
+    xs = np.where(g.max(0) > 8)[0]
+    return xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
 
 
 def edge_offsets(g, a, b, n, reach=14):
@@ -147,8 +158,10 @@ for screen_dir in sorted(glob.glob(f"{ROOT}/*/")):
         scale = min(1.0, side / sw)
         small = cv2.resize(gray(shot), None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
         H, cc = ecc_refine(small, g, H0, scale)
-        ch = corners_of(H, sw, sh)
-        delta = float(np.max(np.linalg.norm(ch - c0, axis=1)))
+        x0, y0, x1, y1 = content_box(shot)
+        letterboxed = (x0, y0, x1, y1) != (0, 0, sw, sh)
+        ch = corners_of(H, x1, y1, x0, y0)
+        delta = float(np.max(np.linalg.norm(ch - corners_of(H0, x1, y1, x0, y0), axis=1)))
         # Wide search, then a tight one. A side that is still moving on the
         # tight pass is following something other than a clean edge (notch,
         # rounded corners, blur), so it keeps the homography's line.
@@ -163,7 +176,7 @@ for screen_dir in sorted(glob.glob(f"{ROOT}/*/")):
         sides = [None if k in skip else s_ for k, s_ in enumerate(sides)]
         edge = float(np.max(np.linalg.norm(c - ch, axis=1)))
         meta = {"corners": [[round(float(x), 2), round(float(y), 2)] for x, y in c],
-                "aspect": round(sw / sh, 4)}
+                "aspect": round((x1 - x0) / (y1 - y0), 4)}
         with open(f"{screen_dir}{view}.json", "w") as f:  # as Prettier lays it out
             pts = ",\n".join(f"    {json.dumps(p_)}" for p_ in meta["corners"])
             f.write(f'{{\n  "corners": [\n{pts}\n  ],\n  "aspect": {meta["aspect"]}\n}}\n')
@@ -175,24 +188,29 @@ for screen_dir in sorted(glob.glob(f"{ROOT}/*/")):
         cv2.polylines(ov, [np.int32(np.round((c - 0.5) * 16))], True, (0, 255, 0), lw, cv2.LINE_AA, shift=4)
         cv2.imwrite(f"{OUT}/{tag}-overlay.jpg", cv2.resize(ov, None, fx=1600 / photo.shape[1], fy=1600 / photo.shape[1], interpolation=cv2.INTER_AREA), [cv2.IMWRITE_JPEG_QUALITY, 88])
         zooms = corner_zooms(photo, c)
-        # Where the screenshot's content stops short of its edges (letterbox),
-        # also zoom the content's corners, which are visible in the photo.
-        g0 = gray(shot)
-        ys = np.where(g0.max(1) > 40)[0]; xs = np.where(g0.max(0) > 40)[0]
-        box = np.float64([[xs.min() - .5, ys.min() - .5], [xs.max() + .5, ys.min() - .5],
-                          [xs.max() + .5, ys.max() + .5], [xs.min() - .5, ys.max() + .5]])
-        has_content = (xs.min(), ys.min(), xs.max(), ys.max()) != (0, 0, sw - 1, sh - 1)
-        if has_content:
-            cc_ = cv2.perspectiveTransform(box[None], H)[0] + 0.5
-            cz = corner_zooms(photo, cc_)
-            cv2.imwrite(f"{OUT}/{tag}-content.png", np.hstack([np.pad(z, ((4, 4), (4, 4), (0, 0)), constant_values=255) for z in cz]))
         cv2.imwrite(f"{OUT}/{tag}-corners.png", np.hstack([np.pad(z, ((4, 4), (4, 4), (0, 0)), constant_values=255) for z in zooms]))
         # Screenshot warped into the photo, for a blink comparison.
         warped = cv2.warpPerspective(shot, H, (photo.shape[1], photo.shape[0]))
         f = 1600 / photo.shape[1]
         cv2.imwrite(f"{OUT}/{tag}-warp.jpg", cv2.resize(warped, None, fx=f, fy=f, interpolation=cv2.INTER_AREA), [cv2.IMWRITE_JPEG_QUALITY, 88])
         cv2.imwrite(f"{OUT}/{tag}-photo.jpg", cv2.resize(photo, None, fx=f, fy=f, interpolation=cv2.INTER_AREA), [cv2.IMWRITE_JPEG_QUALITY, 88])
-        rows.append(dict(tag=tag, name=f"{name}/{view}", inliers=ninl, matches=ngood, med=med, cc=float(cc), delta=delta, edge=edge, sides=sides, corners=meta["corners"], content=bool(has_content)))
+        rows.append(dict(tag=tag, name=f"{name}/{view}", inliers=ninl, matches=ngood, med=med, cc=float(cc), delta=delta, edge=edge, sides=sides, corners=meta["corners"], letterbox=letterboxed))
         print(f"{name}/{view}: {ninl}/{ngood} inliers, median residual {med:.2f}px, ECC {cc:.3f}, SIFT→ECC {delta:.2f}px, edge fit {edge:.2f}px, sides T R B L {sides}")
 
-json.dump(rows, open(f"{OUT}/rows.json", "w"), indent=1)
+cards = []
+for r in rows:
+    how = " ".join(f"{n}:{'edge' if s_ else 'homography'}" for n, s_ in zip("TRBL", r["sides"]))
+    cards.append(f"""<section><h2>{r["name"]}</h2>
+<p>{r["inliers"]}/{r["matches"]} SIFT inliers · median residual {r["med"]:.2f}px · ECC {r["cc"]:.3f}
+ · edge fit moved corners {r["edge"]:.1f}px · sides {how}{" · letterboxed: content annotated" if r["letterbox"] else ""}</p>
+<p>corners (TL TR BR BL): {json.dumps(r["corners"])}</p>
+<h3>Outline (click to blink with the warped screenshot)</h3>
+<img class=o src="{r["tag"]}-overlay.jpg" data-a="{r["tag"]}-overlay.jpg" data-b="{r["tag"]}-warp.jpg">
+<h3>Corners, 8× (red circle = annotated corner, green = sides)</h3>
+<img src="{r["tag"]}-corners.png"></section>""")
+with open(f"{OUT}/verify.html", "w") as f:
+    f.write("""<!doctype html><meta charset=utf-8><title>Corner annotations</title>
+<style>body{font:14px system-ui;margin:16px;background:#111;color:#ddd}img{max-width:100%;display:block}
+section{margin-bottom:48px;border-top:1px solid #444}h3{font-size:13px;color:#aaa}p{color:#999;font-size:12px;margin:2px 0}.o{cursor:pointer}</style>
+<h1>Corner annotations</h1>""" + "\n".join(cards) + """
+<script>document.querySelectorAll('.o').forEach(i=>i.onclick=()=>{i.src=i.src.endsWith(i.dataset.a)?i.dataset.b:i.dataset.a})</script>""")

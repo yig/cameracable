@@ -36,11 +36,14 @@ Each photo's sidecar JSON gives its true corners:
 
 - `corners`: pixel coordinates in the photo, in the order top-left,
   top-right, bottom-right, bottom-left. These are the corners of the
-  displayed image, which is what `screen.png` shows, not of the bezel. For
-  rounded screens, mark the virtual square corner where the straight edges
-  would meet.
-- `aspect` (optional): the screen's true width / height, e.g. 1.6 for a
-  16:10 laptop. It is usually the aspect of `screen.png`.
+  displayed image, which is what `screen.png` shows, not of the bezel. If
+  the content is letterboxed or pillarboxed (black bars, as in a slideshow),
+  mark the content's corners: the slide, not the panel, is the right answer,
+  since that is what should be projected. For rounded screens, mark the
+  virtual square corner where the straight edges would meet.
+- `aspect` (optional): the true width / height of that area, e.g. 1.6 for a
+  16:10 laptop or 16/9 for a letterboxed slide. It is usually the aspect of
+  `screen.png`, minus any bars.
 
 PNG and JPEG photos are supported. `npm run eval` reports corner and aspect
 error for every photo that has a sidecar, named `<folder>/<view>`; photos
@@ -51,19 +54,19 @@ and to annotate corners by matching; the videos are for tracking over time.
 ## Annotating corners
 
 `python3 eval/annotate.py eval/real eval/out` (needs `opencv-python`)
-writes the sidecars for every photo. It registers `screen.png` to the photo
-(SIFT and RANSAC, refined with ECC), then moves each side onto the screen's
-visible lit edge, since a homography fitted to the content is off by a few
-pixels at the border (residual lens distortion) and the visible edge is what
-a detector finds. Sides without a clean edge (letterbox, notch) keep the
-homography's line. Open `eval/out/verify.html` to check the result: outlines,
-8× corner zooms, and the warped screenshot to blink against the photo.
+writes the sidecars for every photo. It crops any black bars off
+`screen.png`, registers it to the photo (SIFT and RANSAC, refined with ECC),
+then moves each side onto the screen's visible lit edge, since a homography
+fitted to the content is off by a few pixels at the border (residual lens
+distortion) and the visible edge is what a detector finds. Sides without a
+clean edge (notch, rounded corners) keep the homography's line. Open
+`eval/out/verify.html` to check the result: outlines, 8× corner zooms, and
+the warped screenshot to blink against the photo.
 
 The corners are good to a couple of pixels where the edge is straight. Where
 the lens bends the screen's edges, no quad fits them exactly, and a corner
-can be off by up to about 10 px when zoomed in. Corners hidden in a letterbox
-or a phone's rounded corners are extrapolated. Read real-photo errors under
-about 10 px with that in mind.
+can be off by up to about 10 px when zoomed in. A phone's rounded corners are
+extrapolated. Read real-photo errors under about 10 px with that in mind.
 
 ## Screens
 
@@ -77,6 +80,6 @@ The MacBook videos are hand-held, 1080p H.264, 1.5 to 4.5 s. The
 `washpost-phone` video is from a stationary computer webcam, 720p, 1.3 s;
 `view1.png` is its sharpest frame (frame 19 of 38, middle of the clip), and
 the others differ from it only by a slow exposure drift. The slideshow is
-letterboxed, so the top and bottom of `keynote-present/screen.png` are black,
-and dark in the photos too. The phone's screen has rounded corners and a
-notch.
+letterboxed: the top and bottom of `keynote-present/screen.png` are black, and
+its sidecars mark the slide (16:9), not the panel. The phone's screen has
+rounded corners and a notch.
