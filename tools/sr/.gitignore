@@ -3,3 +3,4 @@ fonts.txt
 *.npy
 *.pt
 sr_*.json
+.venv/

@@ -7,17 +7,26 @@ retrain.
 
 ## Retraining
 
-Needs Python 3 with `torch`, `numpy` and `pillow`. A CPU is enough: training
-takes about ten minutes on four cores.
+Run from this folder with [uv](https://docs.astral.sh/uv/), which installs
+the dependencies in `pyproject.toml` (CPU-only PyTorch, numpy, Pillow). A
+CPU is enough: training takes about ten minutes on four cores.
 
 ```bash
-# Fonts to draw the synthetic screens with: any .ttf/.otf files.
-fc-list : file | grep -iE '\.(ttf|otf)' | cut -d: -f1 | sort -u > fonts.txt
-python gen.py 400 train.npy          # 9,600 training crops
-python gen.py 40 val.npy 10000       # 960 validation crops from other screens
-python train.py 5 8000               # 5 hidden layers, 8,000 steps -> sr_5.json, sr_5.pt
-python export.py sr_5.json sr_5.pt ../../src/gl/sr-weights.ts ../../src/gl/sr-golden.json
+cd tools/sr
+# Fonts to draw the synthetic screens with: any .ttf/.otf files (gen.py skips
+# emoji, symbol, math, IPA and CJK fonts, and any it cannot load).
+fc-list : file | grep -iE '\.(ttf|otf)' | cut -d: -f1 | sort -u > fonts.txt      # Linux
+find /System/Library/Fonts /Library/Fonts ~/Library/Fonts \
+  -name '*.ttf' -o -name '*.otf' > fonts.txt                                   # macOS
+uv run gen.py 400 train.npy          # 9,600 training crops
+uv run gen.py 40 val.npy 10000       # 960 validation crops from other screens
+uv run train.py 5 8000               # 5 hidden layers, 8,000 steps -> sr_5.json, sr_5.pt
+uv run export.py sr_5.json sr_5.pt ../../src/gl/sr-weights.ts ../../src/gl/sr-golden.json
 ```
+
+The seeds are fixed, but a retrain will not give identical weights: the
+screens are drawn with whatever fonts the machine has, and PyTorch's results
+differ slightly between machines. It should land at about the same quality.
 
 `train.py` degrades each crop the way the camera and the warp do (blur,
 sub-pixel shift, 2× area downsampling, exposure wobble, noise) and learns the

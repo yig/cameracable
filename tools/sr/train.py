@@ -1,7 +1,7 @@
 # Train the tiny ×2 super-resolution CNN (model.py) for screen content on
 # synthetic screens (gen.py), degraded the way a camera and the warp degrade
 # them: blur, sub-pixel shift, 2× area downsampling, exposure wobble, noise.
-#   python gen.py 400 train.npy && <make val.npy, see README> && python train.py 5 12000
+#   uv run train.py N_HIDDEN STEPS   (after gen.py; see README.md)
 import json, sys, time, numpy as np, torch, torch.nn.functional as F
 from model import Net
 torch.manual_seed(0); np.random.seed(0)

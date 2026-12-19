@@ -1,0 +1,24 @@
+[project]
+name = "cameracable-sr"
+version = "0.1.0"
+description = "Train and export CameraCable's x2 super-resolution model (see README.md)"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy>=2.0",
+  "pillow>=10.0",
+  "torch>=2.4",
+]
+
+[tool.uv]
+# Scripts, not an installable package.
+package = false
+
+# Training runs on the CPU: take torch from PyTorch's CPU-only index instead of
+# PyPI, whose Linux wheels pull in several GB of CUDA libraries.
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true

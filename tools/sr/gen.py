@@ -3,7 +3,17 @@
 # (one font file path per line; see README.md).
 import random, sys, numpy as np
 from PIL import Image, ImageDraw, ImageFont
-fonts = [l.strip() for l in open('fonts.txt')]
+def usable(path):
+    # Text fonts only: emoji, symbol, math, phonetic (IPA) and CJK fonts make
+    # poor screen text, and bitmap emoji fonts cannot be drawn at any size.
+    if any(k in path.lower() for k in ('emoji', 'symbol', 'math', 'ipa', 'cjk')):
+        return False
+    try:
+        ImageFont.truetype(path, 17)
+        return True
+    except OSError:
+        return False
+fonts = sorted(p for p in {l.strip() for l in open('fonts.txt')} if p and usable(p))
 words = """the quick brown fox jumps over lazy dog revenue quarterly review results project timeline budget design data model user interface 2024 2025 Q1 Q2 Q3 growth 12% 45% $1,200 total summary next steps agenda""".split()
 def text_line(r):
     return ' '.join(r.choice(words) for _ in range(r.randint(2, 9)))
