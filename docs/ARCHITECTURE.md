@@ -207,6 +207,13 @@ popup is opened with Chromium's `fullscreen` window feature, which takes
 effect with the window-management permission; otherwise double-clicking it
 goes full screen. (Issue #23.)
 
+The toolbar in `index.html` groups the controls by task (camera, screen,
+image, output, text). Each group has a "?" button that opens an explanation
+using the native Popover API. `src/ui/help.ts` only positions it under its
+button, and browsers without popovers hide the buttons in CSS. Every control
+also has a short `title` hint. When you add a control, describe it in its
+group's popover too.
+
 ### 7. Installable and offline (`src/pwa/`, `public/`)
 
 A web app manifest and icons make the app installable. The service worker

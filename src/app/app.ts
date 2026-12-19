@@ -51,7 +51,7 @@ export class App {
   private detector: DetectorClient | null = null;
   private readonly calibrateButton = byId<HTMLButtonElement>('calibrate');
   private readonly readTextButton = byId<HTMLButtonElement>('read-text');
-  private readonly textPanel = byId('text-panel');
+  private readonly textPanel = byId<HTMLDialogElement>('text-panel');
   private readonly textOutput = byId<HTMLTextAreaElement>('text-output');
   private readonly textReader = new TextReader();
   /** Set while looking for the calibration page on the shared screen. */
@@ -121,7 +121,7 @@ export class App {
     this.lockButton.addEventListener('click', () => this.toggleLock());
     this.calibrateButton.addEventListener('click', () => this.toggleCalibration());
     this.readTextButton.addEventListener('click', () => void this.readText());
-    byId('close-text').addEventListener('click', () => (this.textPanel.hidden = true));
+    byId('close-text').addEventListener('click', () => this.textPanel.close());
     byId('copy-text').addEventListener('click', () => {
       void navigator.clipboard?.writeText(this.textOutput.value).catch(() => undefined);
     });
@@ -184,7 +184,14 @@ export class App {
 
   /** Shortcuts: F full screen, L lock, D detection overlay, Esc cancel tapping. */
   private onKey(e: KeyboardEvent): void {
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+    const t = e.target;
+    if (
+      t instanceof HTMLInputElement ||
+      t instanceof HTMLSelectElement ||
+      t instanceof HTMLTextAreaElement
+    ) {
+      return;
+    }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     switch (e.key.toLowerCase()) {
       case 'f':
@@ -253,6 +260,7 @@ export class App {
       this.updateTrackInfo(info);
       this.updateAspect();
       this.startRendering();
+      byId('camera-hint').hidden = true;
       void this.keepAwake.enable();
     } catch (err) {
       this.setMessage(err instanceof Error ? err.message : String(err));
@@ -538,7 +546,7 @@ export class App {
       byId('text-confidence').textContent = r.text
         ? `confidence ${Math.round(r.confidence * 100)}%`
         : 'no text found';
-      this.textPanel.hidden = false;
+      if (!this.textPanel.open) this.textPanel.showModal();
       this.setMessage('');
     } catch (err) {
       this.setMessage(`Could not read text: ${err instanceof Error ? err.message : String(err)}`);

@@ -15,57 +15,163 @@
   </head>
   <body>
     <header class="toolbar">
-      <strong class="brand">CameraCable</strong>
-      <button id="install" type="button" hidden>Install app</button>
-      <button id="start" type="button">Start camera</button>
-      <label class="control" hidden>
-        <span>Camera</span>
-        <select id="camera-select"></select>
-      </label>
-      <label class="control">
-        <input id="auto-detect" type="checkbox" checked />
-        <span>Auto-detect screen</span>
-      </label>
-      <button id="present" type="button" class="primary">Present</button>
-      <button id="projector-window" type="button" hidden>Projector window</button>
-      <button id="choose-display" type="button" hidden>Choose display…</button>
-      <label class="control" hidden>
-        <span>On</span>
-        <select id="display-select"></select>
-      </label>
-      <label class="control">
-        <input id="enhance" type="checkbox" checked />
-        <span>Enhance</span>
-      </label>
-      <label class="control">
-        <input id="reduce-moire" type="checkbox" checked />
-        <span>Reduce moiré</span>
-      </label>
-      <label class="control">
-        <input id="denoise" type="checkbox" checked />
-        <span>Denoise</span>
-      </label>
-      <label class="control">
-        <input id="sharpen" type="checkbox" checked />
-        <span>Sharpen</span>
-      </label>
-      <label class="control">
-        <span>Shape</span>
-        <select id="aspect-select"></select>
-      </label>
-      <button id="lock-corners" type="button">Lock corners</button>
-      <button id="tap-corners" type="button">Tap corners</button>
-      <button id="calibrate" type="button">Calibrate</button>
-      <button id="read-text" type="button">Read text</button>
-      <label class="control" hidden>
-        <input id="lock-auto" type="checkbox" />
-        <span>Lock exposure &amp; focus</span>
-      </label>
-      <label class="control" hidden>
-        <span>Brightness</span>
-        <input id="exposure" type="range" />
-      </label>
-      <span id="info" class="info"></span>
+      <div class="brand">
+        <img src="./icon.svg" alt="" width="28" height="28" />
+        <strong>CameraCable</strong>
+        <button id="install" type="button" hidden>Install app</button>
+      </div>
+
+      <div class="group" role="group" aria-labelledby="group-camera">
+        <div class="group-head">
+          <span id="group-camera">Camera</span>
+          <button
+            class="help"
+            type="button"
+            popovertarget="help-camera"
+            aria-label="About the camera controls"
+          >
+            ?
+          </button>
+        </div>
+        <div class="group-body">
+          <button id="start" type="button" class="primary" title="Ask for camera access and start">
+            Start camera
+          </button>
+          <label class="control" hidden title="Switch to another connected camera">
+            <span class="sr-only">Camera</span>
+            <select id="camera-select"></select>
+          </label>
+          <label class="control" hidden title="Stop the camera readjusting as the slide changes">
+            <input id="lock-auto" type="checkbox" />
+            <span>Lock exposure &amp; focus</span>
+          </label>
+          <label class="control" hidden title="Exposure compensation">
+            <span>Brightness</span>
+            <input id="exposure" type="range" />
+          </label>
+        </div>
+      </div>
+
+      <div class="group" role="group" aria-labelledby="group-screen">
+        <div class="group-head">
+          <span id="group-screen">Screen</span>
+          <button
+            class="help"
+            type="button"
+            popovertarget="help-screen"
+            aria-label="About finding the screen"
+          >
+            ?
+          </button>
+        </div>
+        <div class="group-body">
+          <label class="control" title="Keep finding and following the screen in the camera view">
+            <input id="auto-detect" type="checkbox" checked />
+            <span>Auto-detect</span>
+          </label>
+          <button id="lock-corners" type="button" title="Freeze the corners where they are (L)">
+            Lock corners
+          </button>
+          <button
+            id="tap-corners"
+            type="button"
+            title="Click the screen’s four corners in the camera view"
+          >
+            Tap corners
+          </button>
+          <button id="calibrate" type="button" title="Find the screen with a blinking test page">
+            Calibrate
+          </button>
+          <label class="control" title="Aspect ratio of the straightened image">
+            <span>Shape</span>
+            <select id="aspect-select"></select>
+          </label>
+        </div>
+      </div>
+
+      <div class="group" role="group" aria-labelledby="group-image">
+        <div class="group-head">
+          <span id="group-image">Image</span>
+          <button
+            class="help"
+            type="button"
+            popovertarget="help-image"
+            aria-label="About the image clean-up"
+          >
+            ?
+          </button>
+        </div>
+        <div class="group-body">
+          <label class="control" title="Correct colour, contrast and uneven brightness">
+            <input id="enhance" type="checkbox" checked />
+            <span>Enhance</span>
+          </label>
+          <label class="control" title="Remove wavy patterns from filming a pixel grid">
+            <input id="reduce-moire" type="checkbox" checked />
+            <span>Reduce moiré</span>
+          </label>
+          <label class="control" title="Smooth out camera noise">
+            <input id="denoise" type="checkbox" checked />
+            <span>Denoise</span>
+          </label>
+          <label class="control" title="Make text crisper">
+            <input id="sharpen" type="checkbox" checked />
+            <span>Sharpen</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="group" role="group" aria-labelledby="group-output">
+        <div class="group-head">
+          <span id="group-output">Output</span>
+          <button
+            class="help"
+            type="button"
+            popovertarget="help-output"
+            aria-label="About showing the output"
+          >
+            ?
+          </button>
+        </div>
+        <div class="group-body">
+          <button id="present" type="button" class="primary" title="Show full screen (F)">
+            Present
+          </button>
+          <button
+            id="projector-window"
+            type="button"
+            hidden
+            title="Open the output in a window you can move to the projector"
+          >
+            Projector window
+          </button>
+          <button id="choose-display" type="button" hidden title="Pick which display to present on">
+            Choose display…
+          </button>
+          <label class="control" hidden title="Display to present on">
+            <span>On</span>
+            <select id="display-select"></select>
+          </label>
+        </div>
+      </div>
+
+      <div class="group" role="group" aria-labelledby="group-text">
+        <div class="group-head">
+          <span id="group-text">Text</span>
+          <button class="help" type="button" popovertarget="help-text" aria-label="About Read text">
+            ?
+          </button>
+        </div>
+        <div class="group-body">
+          <button
+            id="read-text"
+            type="button"
+            title="Recognise the text on the screen so you can copy it"
+          >
+            Read text
+          </button>
+        </div>
+      </div>
     </header>
 
     <p id="message" class="message" role="status"></p>
@@ -83,26 +189,151 @@
             <g id="candidates" hidden></g>
             <polygon id="quad-outline" points="" />
           </svg>
+          <div id="camera-hint" class="frame-hint">
+            <p><strong>Point a camera at a laptop or phone screen.</strong></p>
+            <p>
+              Press <em>Start camera</em>. CameraCable finds the screen, straightens it and cleans
+              it up. Then press <em>Present</em> to show it full screen on the projector.
+            </p>
+          </div>
         </div>
-        <figcaption>Camera <span id="detect-status" class="status"></span></figcaption>
+        <figcaption>
+          <span>Camera <span id="detect-status" class="status"></span></span>
+          <span id="info" class="info"></span>
+        </figcaption>
       </figure>
       <figure class="view">
         <div id="output-frame" class="frame">
           <canvas id="output"></canvas>
         </div>
-        <figcaption>Straightened · press F or Present for full screen</figcaption>
+        <figcaption>
+          <span>Straightened</span>
+          <span class="info">press <kbd>F</kbd> or Present for full screen</span>
+        </figcaption>
       </figure>
     </main>
 
-    <section id="text-panel" class="panel text-panel" hidden>
-      <h2>Text on the screen</h2>
-      <textarea id="text-output" rows="10" readonly></textarea>
-      <p>
-        <button id="copy-text" type="button">Copy</button>
-        <button id="close-text" type="button">Close</button>
-        <span id="text-confidence" class="info"></span>
+    <dialog id="text-panel" class="text-panel" aria-labelledby="text-title">
+      <h2 id="text-title">Text on the screen</h2>
+      <p class="note">
+        Recognised on this device from the straightened image. Check it before use.
       </p>
-    </section>
+      <textarea id="text-output" rows="12" readonly></textarea>
+      <div class="dialog-actions">
+        <span id="text-confidence" class="info"></span>
+        <button id="copy-text" type="button">Copy</button>
+        <button id="close-text" type="button" class="primary">Close</button>
+      </div>
+    </dialog>
+
+    <div id="help-camera" class="help-pop" popover>
+      <h3>Camera</h3>
+      <dl>
+        <dt>Start camera</dt>
+        <dd>
+          Asks for camera access and starts the feed. Use a phone or webcam on a stand, aimed at the
+          screen you want to share.
+        </dd>
+        <dt>Camera menu</dt>
+        <dd>Appears when more than one camera is connected.</dd>
+        <dt>Lock exposure &amp; focus</dt>
+        <dd>
+          Stops the camera readjusting every time the slide changes. Only shown if the camera allows
+          it.
+        </dd>
+        <dt>Brightness</dt>
+        <dd>Turn it down if white areas of the screen look washed out.</dd>
+      </dl>
+    </div>
+
+    <div id="help-screen" class="help-pop" popover>
+      <h3>Finding the screen</h3>
+      <dl>
+        <dt>Auto-detect</dt>
+        <dd>
+          Keeps looking for the screen and follows it. Once it holds still the corners lock
+          (outlined in blue) and are fitted to the screen’s edges.
+        </dd>
+        <dt>Lock corners <kbd>L</kbd></dt>
+        <dd>
+          Freezes the corners where they are. With auto-detect on, it still checks about once a
+          second and finds the screen again if the camera gets bumped.
+        </dd>
+        <dt>Tap corners</dt>
+        <dd>
+          If detection picks the wrong thing, click the screen’s four corners in the camera view, in
+          any order. You can also drag the blue handles. Either turns auto-detect off.
+        </dd>
+        <dt>Calibrate</dt>
+        <dd>
+          The most reliable setup. Open the calibration page on the screen you are sharing. It
+          blinks, so CameraCable can find the screen among other bright things, fit its edges
+          precisely and measure uneven brightness and colour.
+        </dd>
+        <dt>Shape</dt>
+        <dd>
+          The aspect ratio of the straightened image. <em>Auto</em> snaps the measured shape to the
+          nearest common ratio. <em>As measured</em> uses it exactly.
+        </dd>
+      </dl>
+    </div>
+
+    <div id="help-image" class="help-pop" popover>
+      <h3>Image clean-up</h3>
+      <p>All of these change only what is shown, not the camera.</p>
+      <dl>
+        <dt>Enhance</dt>
+        <dd>
+          Corrects white balance and contrast so the screen looks like the original, and evens out
+          brightness that falls off towards the edges.
+        </dd>
+        <dt>Reduce moiré</dt>
+        <dd>Removes the wavy rainbow patterns you get when filming a screen’s pixel grid.</dd>
+        <dt>Denoise</dt>
+        <dd>Smooths out camera grain while keeping edges sharp.</dd>
+        <dt>Sharpen</dt>
+        <dd>Makes text crisper without bright halos around letters.</dd>
+      </dl>
+    </div>
+
+    <div id="help-output" class="help-pop" popover>
+      <h3>Showing the output</h3>
+      <dl>
+        <dt>Present <kbd>F</kbd></dt>
+        <dd>
+          Shows the straightened screen full screen. Press <kbd>Esc</kbd> or <kbd>F</kbd> to come
+          back.
+        </dd>
+        <dt>Projector window</dt>
+        <dd>
+          Opens the output in its own window. Drag it to the projector and make it full screen, and
+          the controls stay here on your laptop.
+        </dd>
+        <dt>Choose display…</dt>
+        <dd>
+          Lists the connected displays (the browser asks for permission) so that Present and the
+          projector window go straight to the projector.
+        </dd>
+      </dl>
+    </div>
+
+    <div id="help-text" class="help-pop" popover>
+      <h3>Read text</h3>
+      <p>
+        Takes the current straightened image, recognises the text in it (OCR) and opens it in a box
+        where you can copy it. Handy for links, code or a quote from a slide.
+      </p>
+      <ul>
+        <li>
+          It runs entirely in your browser and nothing is uploaded. The first time it downloads
+          about 3&nbsp;MB, then works offline.
+        </li>
+        <li>English only. It reads one frame each time you press it, not continuously.</li>
+        <li>
+          Works best when the corners are locked, the text is in focus and <em>Enhance</em> is on.
+        </li>
+      </ul>
+    </div>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

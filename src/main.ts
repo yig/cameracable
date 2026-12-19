@@ -2,6 +2,7 @@ import './style.css';
 import { App } from './app/app';
 import { byId } from './app/dom';
 import { registerServiceWorker, setupInstallButton } from './pwa/install';
+import { setupHelpPopovers } from './ui/help';
 import {
   browserEnv,
   detectCapabilities,
@@ -28,6 +29,7 @@ function showUnsupported(caps: Capability[]): void {
 
 registerServiceWorker();
 setupInstallButton(byId<HTMLButtonElement>('install'));
+setupHelpPopovers();
 
 const caps = detectCapabilities(browserEnv());
 if (missingRequired(caps).length > 0) {
