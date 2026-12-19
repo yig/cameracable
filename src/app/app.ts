@@ -297,7 +297,7 @@ export class App {
       const shown = size ? size.width / size.height : renderer.aspect;
       if (shown !== lastAspect) {
         lastAspect = shown;
-        this.outputFrame.style.aspectRatio = String(shown);
+        this.outputFrame.style.setProperty('--ratio', String(shown));
       }
       this.fps.tick(performance.now());
       this.showInfo();
@@ -626,7 +626,7 @@ export class App {
 
   private updateTrackInfo(info: TrackInfo): void {
     if (info.width && info.height) {
-      this.cameraFrame.style.aspectRatio = `${info.width} / ${info.height}`;
+      this.cameraFrame.style.setProperty('--ratio', `${info.width} / ${info.height}`);
     }
     const fps = info.frameRate ? ` · camera ${Math.round(info.frameRate)} fps` : '';
     this.trackText = info.width ? `${info.width}×${info.height}${fps}` : '';

@@ -128,11 +128,18 @@ button:hover {
   font-size: 0.9em;
 }
 
-/* Sized to the video's aspect ratio (set from JS) so overlays line up. */
+/*
+ * Sized to the content's aspect ratio (--ratio, set from JS) so overlays line
+ * up: as wide as the column, but never taller than the viewport, so a tall
+ * phone screen shrinks to fit instead of running off the bottom.
+ */
 .frame {
+  --ratio: 16 / 9;
   position: relative;
-  width: 100%;
-  aspect-ratio: 16 / 9;
+  width: min(100%, calc(80vh * (var(--ratio))));
+  width: min(100%, calc(80dvh * (var(--ratio))));
+  aspect-ratio: var(--ratio);
+  margin-inline: auto;
   background: #0a0a0a;
 }
 
