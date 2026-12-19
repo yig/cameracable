@@ -173,9 +173,9 @@ cycles so a bumped camera does not smear it, and gives up after 20 s.
 `npm run eval` runs the whole detection pipeline (`src/detect/pipeline.ts`:
 detect at 480 px, refine at full resolution, as the app does) on 18
 pinhole-projected synthetic scenes at 1280×720, laptops, phones and a tablet
-under various poses and conditions, and on any real photos in `eval/real/`
-(see its README). It prints corner error in full-resolution pixels and aspect
-error, and fails unless every scored scene is within 2 px, the median is
+under various poses and conditions, and on any annotated real photos in
+`eval/real/<screen>/` (see its README). It prints corner error in
+full-resolution pixels and aspect error, and fails unless every scored scene is within 2 px, the median is
 under 0.75 px and the aspect error is under 3%. Known limitations are listed
 with an issue number and reported but not scored. CI runs it.
 
