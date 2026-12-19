@@ -5,6 +5,7 @@ import { NO_CORRECTION, type ColorCorrection } from '../quality/color';
 import { FLAT_FIELD, type FieldCoeffs } from '../quality/flatfield';
 import { Pass } from './pass';
 import chromaSource from './shaders/chroma.frag.glsl?raw';
+import sharpenSource from './shaders/sharpen.frag.glsl?raw';
 import colorSource from './shaders/color.frag.glsl?raw';
 import copySource from './shaders/copy.frag.glsl?raw';
 import presentSource from './shaders/present.frag.glsl?raw';
@@ -33,6 +34,8 @@ export interface Enhancement {
   denoise: boolean;
   /** Colour-moiré suppression, 0 (off) to 1. */
   descreen: number;
+  /** Contrast-adaptive sharpening, 0 (off) to 1. */
+  sharpen: number;
   color: ColorCorrection;
   /** Smooth brightness falloff across the screen (divided out). */
   field: FieldCoeffs;
@@ -49,6 +52,8 @@ export class Renderer {
   private readonly video: VideoTexture;
   private readonly warped: RenderTarget;
   private readonly corrected: RenderTarget;
+  private readonly sharpened: RenderTarget;
+  private readonly sharpen: Pass;
   private readonly chromaA: RenderTarget;
   private readonly chromaB: RenderTarget;
   private readonly chroma: Pass;
@@ -73,6 +78,7 @@ export class Renderer {
     enabled: true,
     denoise: true,
     descreen: 1,
+    sharpen: 0.5,
     color: NO_CORRECTION,
     field: FLAT_FIELD,
   };
@@ -89,7 +95,11 @@ export class Renderer {
     this.gl = gl;
     this.video = new VideoTexture(gl);
     this.warped = new RenderTarget(gl, true);
-    this.corrected = new RenderTarget(gl, true);
+    this.corrected = new RenderTarget(gl);
+    // Last enhancement pass (sharpening, or a plain copy): mipmapped for the
+    // downscaling present pass.
+    this.sharpened = new RenderTarget(gl, true);
+    this.sharpen = new Pass(gl, sharpenSource, 'sharpen');
     this.chromaA = new RenderTarget(gl);
     this.chromaB = new RenderTarget(gl);
     this.chroma = new Pass(gl, chromaSource, 'chroma');
@@ -166,8 +176,14 @@ export class Renderer {
         p.float('uWhite', e.color.white);
         p.floats('uField', e.field);
       });
-      this.corrected.updateMipmaps();
-      output = this.corrected;
+      this.sharpened.resize(size.width, size.height);
+      this.sharpen.run(this.sharpened, (p) => {
+        p.texture('uImage', this.corrected.texture);
+        p.vec2('uTexel', 1 / size.width, 1 / size.height);
+        p.float('uAmount', e.sharpen);
+      });
+      this.sharpened.updateMipmaps();
+      output = this.sharpened;
     }
 
     this.resizeCanvas();
@@ -230,7 +246,15 @@ export class Renderer {
   }
 
   dispose(): void {
-    for (const p of [this.warp, this.temporal, this.chroma, this.color, this.copy, this.present]) {
+    for (const p of [
+      this.warp,
+      this.temporal,
+      this.chroma,
+      this.color,
+      this.sharpen,
+      this.copy,
+      this.present,
+    ]) {
       p.dispose();
     }
     for (const t of [
@@ -239,6 +263,7 @@ export class Renderer {
       this.chromaA,
       this.chromaB,
       this.corrected,
+      this.sharpened,
       this.stats,
     ]) {
       t.dispose();

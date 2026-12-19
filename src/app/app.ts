@@ -63,6 +63,7 @@ export class App {
   private readonly enhanceToggle = byId<HTMLInputElement>('enhance');
   private readonly moireToggle = byId<HTMLInputElement>('reduce-moire');
   private readonly denoiseToggle = byId<HTMLInputElement>('denoise');
+  private readonly sharpenToggle = byId<HTMLInputElement>('sharpen');
   private readonly enhancer = new Enhancer();
   private lastStats = 0;
   private readonly aspectSelect = byId<HTMLSelectElement>('aspect-select');
@@ -264,6 +265,7 @@ export class App {
         enabled: this.enhanceToggle.checked,
         denoise: this.denoiseToggle.checked,
         descreen: this.moireToggle.checked ? 1 : 0,
+        sharpen: this.sharpenToggle.checked ? 0.5 : 0,
         color: this.enhancer.color,
         field: this.enhancer.field,
       };

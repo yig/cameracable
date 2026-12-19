@@ -156,6 +156,7 @@ Per-frame passes, in order:
 | warp      | Map each output pixel through the homography into the camera frame and sample: bicubic, or up to 3×3 samples over the pixel's footprint where the warp shrinks the image, so resampling adds no aliasing                  | #3, #12  |
 | chroma ×2 | Edge-aware smoothing, horizontal then vertical: chroma over neighbours of similar brightness (colour moiré), brightness only over neighbours within ~5% (faint light/dark moiré ripples); text and shape edges stay sharp | #12, #25 |
 | color     | In linear light: divide by the smooth brightness falloff (flat field), white-balance gains, levels                                                                                                                        | #10, #11 |
+| sharpen   | Unsharp mask against a 5×5 blur, clamped to the nearby range plus a little slack: crisper text without halos (a plain copy when off); mipmapped for present                                                               | #20      |
 | temporal  | Running average with per-pixel change detection (noise, flicker)                                                                                                                                                          | #13      |
 | present   | Draw to the canvas, letterboxed to the target aspect ratio (mipmapped, so a smaller preview is anti-aliased)                                                                                                              | #3       |
 
