@@ -268,6 +268,8 @@ Directories are created as their issues are worked on.
 
 ## Future work
 
-Tracked under the **Future** milestone: calibration page (#15), PWA (#16),
-ML corner detector (#17), OCR (#18), font identification and sharp text
-re-rendering (#19), super-resolution (#20), WebGPU (#21).
+Tracked under the **Future** milestone: ML corner detector (#17), font
+identification and sharp text re-rendering (#19), ML super-resolution (#20),
+WebGPU (#21) and, with its compute shaders, frequency-domain removal of strong
+brightness moiré (#25). Testing on real phones and laptops is tracked in #24
+and #26.

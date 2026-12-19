@@ -61,12 +61,17 @@ needs is cached on the device.
 
 ## Status
 
-Early development. Progress is tracked in
+Working, verified on synthetic scenes and a fake camera; real devices are
+next. Progress is tracked in
 [GitHub issues](https://github.com/yig/cameracable/issues) under milestones:
 
-- **M1: Working prototype**: camera to straightened full-screen view
-- **M2: Image quality**: precise corners, color, moiré, denoising
-- **Future**: calibration page, OCR and sharp text re-rendering, ML, WebGPU
+- **M1: Working prototype** (done): camera to straightened full-screen view
+- **M2: Image quality** (done apart from testing on real devices): precise
+  corners, dark and bright surroundings, color, moiré, denoising, a detection
+  benchmark
+- **Future**: done: installable offline app, projector window, calibration
+  page, text recognition, sharpening. Open: sharp text re-rendering, ML
+  detection and super-resolution, WebGPU with FFT moiré removal
 
 ## Development
 
