@@ -1,0 +1,5 @@
+__pycache__/
+fonts.txt
+*.npy
+*.pt
+sr_*.json

@@ -109,6 +109,46 @@ folder (`ocrAssetsPlugin` in `vite.config.ts` copies them from
 precache, since they are large and optional, and cached on first use. (Issue
 #18.)
 
+### Sharp text (`src/sharp-text/`)
+
+**Sharp text** replaces each legible line of the camera's text with the same
+text drawn crisply in a matching installed font:
+
+1. Tesseract.js reads the output with its layout (`TextReader.readLayout`):
+   lines, words, baselines and character boxes. `linesFromOcr` keeps
+   confident lines, normalizes them to image coordinates and removes what a
+   screen edge next to the text gets read as (a "|" word, a quote mark glued
+   to a word across a gap, an over-tall word box).
+2. For each line, `inkColors` splits the pixels into background and ink by
+   brightness (the ink colour from the most extreme quarter of its cluster,
+   since stroke edges are blends), and `inkCoverage` gives a 0..1 ink mask.
+   Lines with low contrast or a busy background are skipped. The ends of the
+   first and last words are trimmed to their ink (`inkBound`).
+3. Fonts: the installed ones among a list of common families
+   (`installedFonts`: a family counts as installed if text in it measures
+   unlike the generic fallbacks; free fonts come first so Linux aliases such
+   as Helvetica for Liberation Sans keep their real name). Each candidate is
+   sized so the line's ink is as tall as observed (measured at half coverage,
+   which a symmetric blur leaves in place), drawn word by word at the OCR
+   boxes, and compared with the observed mask by normalized correlation
+   after blurring it to the best of a few blur widths. Matching blur matters:
+   compared sharp, bold fonts win, because their wide strokes look like
+   blurred thin ones. Regular weights are tried first, bold only for the
+   three best families, on the 12 longest lines.
+4. `chooseFonts` gives every line the page's best font unless another is
+   clearly better for it (titles); each line's size is then refined a little
+   and `harmonizeSizes` snaps nearly equal sizes of one font together.
+
+The renderer draws the result with `setOverlay`: a 2D canvas at the shown
+size (redrawn when that changes), blended over the presented image, so the
+preview, full screen and the projector window all show it. Background
+patches go under the text to hide the camera's blurred letters. The work is
+split into slices of about 12 ms so the frame loop keeps running. While it
+is on, `ChangeWatcher` compares the twice-a-second thumbnails (normalized
+for exposure): a change hides the overlay, and once the content holds still
+for a moment the text is found again. A result that arrives after the
+content changed is thrown away. (Issue #19.)
+
 ### Calibration page (`calibrate.html`, `src/detect/calibration.ts`)
 
 Optional: the shared device opens `calibrate.html`, which alternates the
@@ -174,8 +214,34 @@ Per-frame passes, in order:
 | chroma ×2 | Edge-aware smoothing, horizontal then vertical: chroma over neighbours of similar brightness (colour moiré), brightness only over neighbours within ~5% (faint light/dark moiré ripples); text and shape edges stay sharp | #12, #25 |
 | color     | In linear light: divide by the smooth brightness falloff (flat field), white-balance gains, levels                                                                                                                        | #10, #11 |
 | sharpen   | Unsharp mask against a 5×5 blur, clamped to the nearby range plus a little slack: crisper text without halos (a plain copy when off); mipmapped for present                                                               | #20      |
+| super-res | ×2 CNN on brightness, in place of sharpen when the output is shown more than 1.25× larger than it is (see below)                                                                                                          | #20      |
 | temporal  | Running average with per-pixel change detection (noise, flicker)                                                                                                                                                          | #13      |
 | present   | Draw to the canvas, letterboxed to the target aspect ratio (mipmapped, so a smaller preview is anti-aliased)                                                                                                              | #3       |
+| overlay   | With sharp text on: blend the crisp text overlay (a 2D canvas at the shown size) over the presented image                                                                                                                 | #19      |
+
+**Super-resolution** (`src/gl/super-resolution.ts`). A projector usually
+shows the output larger than the camera captured it, and bilinear upscaling
+leaves text soft. A tiny convolutional network (about 1,800 weights, defined
+in `tools/sr/model.py`) predicts the brightness detail bilinear upscaling
+misses: a 3×3 convolution to 4 features, five 3×3 layers of CReLU (features
+and their negatives, so 8 inputs) to 4 features, and an output layer whose 4
+channels are the residuals of the 4 output pixels each input pixel becomes
+(pixel shuffle), added to bilinear upscaling of the colour image. Each layer
+is one pass at the input size that reads all 4 features from one RGBA16F
+texture with `texelFetch` (edges clamped), and 18 `mat4` uniforms hold its
+weights; a final pass at twice the size picks each pixel's residual. It
+needs half-float render targets (`EXT_color_buffer_float`) and is skipped
+without them. It replaces the sharpen pass rather than following it: the
+model already sharpens, and both together overshoot into hollow strokes.
+
+The model is trained in PyTorch on synthetic screens (slides, documents and
+UI drawn with many fonts) degraded like camera footage: blur from nearly
+sharp to badly out of focus, sub-pixel shifts, 2× area downsampling, exposure
+wobble and noise. `tools/sr/README.md` has the commands; `export.py` writes
+`src/gl/sr-weights.ts` and a golden input/output pair, and
+`src/gl/sr-reference.test.ts` runs the same computation on the CPU
+(`src/gl/sr-reference.ts`) against PyTorch's output, so a wrong weight
+layout fails the tests.
 
 Statistics that span the whole image (white point, brightness model) change
 slowly, so twice a second the renderer draws its mipmapped warped image into a
@@ -258,8 +324,10 @@ src/
   ui/                 Overlay, corner handles, controls
   pwa/                Service worker and install prompt
   ocr/                Text recognition (Tesseract.js, loaded on demand)
+  sharp-text/         Font matching and crisp re-rendering of recognized text
 public/               Manifest and icons, copied to the site root
 eval/                 Detection benchmark: synthetic scenes and real photos
+tools/sr/             Training the super-resolution model (Python, PyTorch)
 docs/                 Design documents
 .github/workflows/    CI and GitHub Pages deploy
 ```
@@ -268,8 +336,6 @@ Directories are created as their issues are worked on.
 
 ## Future work
 
-Tracked under the **Future** milestone: ML corner detector (#17), font
-identification and sharp text re-rendering (#19), ML super-resolution (#20),
-WebGPU (#21) and, with its compute shaders, frequency-domain removal of strong
+Tracked under the **Future** milestone: ML corner detector (#17), WebGPU (#21) and, with its compute shaders, frequency-domain removal of strong
 brightness moiré (#25). Testing on real phones and laptops is tracked in #24
 and #26.

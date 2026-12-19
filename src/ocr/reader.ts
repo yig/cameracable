@@ -1,4 +1,5 @@
 import type { Worker as TesseractWorker } from 'tesseract.js';
+import type { OcrPage } from '../sharp-text/layout';
 
 /**
  * Text recognition on the straightened screen with Tesseract.js, loaded on
@@ -9,11 +10,23 @@ import type { Worker as TesseractWorker } from 'tesseract.js';
 export class TextReader {
   private worker: Promise<TesseractWorker> | null = null;
 
+  /** Whether the recognizer has been started (its files are loaded). */
+  get loaded(): boolean {
+    return this.worker !== null;
+  }
+
   /** Recognize the text in `image` (straightened, upright). */
   async read(image: HTMLCanvasElement): Promise<{ text: string; confidence: number }> {
     const worker = await (this.worker ??= this.start());
     const { data } = await worker.recognize(image);
     return { text: tidyText(data.text), confidence: data.confidence / 100 };
+  }
+
+  /** Recognize the text with its layout: blocks, lines and word boxes in pixels. */
+  async readLayout(image: HTMLCanvasElement): Promise<OcrPage> {
+    const worker = await (this.worker ??= this.start());
+    const { data } = await worker.recognize(image, {}, { blocks: true });
+    return data;
   }
 
   async dispose(): Promise<void> {
