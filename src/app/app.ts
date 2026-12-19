@@ -3,16 +3,21 @@ import { UNIT_SQUARE, type Quad } from '../geometry/homography';
 import { COMMON_RATIOS, estimateAspect, snapAspect } from '../geometry/aspect';
 import { parseQuad, toPixels } from '../geometry/quad';
 import { Calibration, brightestMean, isWhitePhase } from '../detect/calibration';
+import { buildCalibration, classify, templates } from '../calibration/measure';
+import { CYCLE_S, PHASE_COUNT } from '../calibration/patterns';
+import { luma, rgbaToLinear, type RgbImage } from '../quality/color';
 import { DetectorClient, grabFrame } from '../detect/client';
 import { DETECT_WIDTH_PX } from '../detect/constants';
 import { rgbaToGray } from '../detect/image';
 import type { DetectResponse } from '../detect/protocol';
 import { Renderer } from '../gl/renderer';
+import type { Stats } from '../quality/enhancer';
 import { TextReader } from '../ocr/reader';
 import { drawSharpText } from '../sharp-text/fonts';
 import { ChangeWatcher, thumbDifference } from '../sharp-text/change';
 import { linesFromOcr, type StyledLine } from '../sharp-text/layout';
 import { styleLines } from '../sharp-text/sharp-text';
+import { MATCH_BLURS, blursAround } from '../sharp-text/match';
 import { Tracker } from '../track/tracker';
 import { KeepAwake } from '../platform/wake-lock';
 import { Enhancer } from '../quality/enhancer';
@@ -65,20 +70,37 @@ export class App {
     calibration: Calibration;
     canvas: HTMLCanvasElement;
     lastFrame: number;
+    /** Whether this calibration locked the camera (released if it fails). */
+    lockedByUs: boolean;
+    /** Whether exposure and white balance stay fixed (locked). */
+    locked: boolean;
     /**
      * Once found: corners (detection pixels), the white phase's brightness,
-     * and what is left to do: refine the corners on a white frame, then
-     * measure colour on another one (`whiteFrames` in a row, since the
-     * renderer's last frame must be white too).
+     * and what is left to do: refine the corners on a white frame, lock the
+     * camera, then measure every pattern of the cycle.
      */
     found: {
       quad: Quad;
       bright: number;
-      stage: 'refine' | 'refining' | 'color';
-      whiteFrames: number;
+      stage: 'refine' | 'refining' | 'lock' | 'measure';
       since: number;
     } | null;
+    /** While measuring: camera images of each phase, sorted by `classify`. */
+    measuring: {
+      /** Expected luma of each phase at the statistics' size. */
+      tpl: Float32Array[];
+      width: number;
+      height: number;
+      samples: RgbImage[][];
+      /** Phase of the previous statistics image (null: none or unclear). */
+      last: number | null;
+      /** A full-size image of the squares phase, for the blur. */
+      sharp: { gray: Float32Array; width: number; height: number } | null;
+      start: number;
+    } | null;
   } | null = null;
+  /** Camera blur from the last calibration, σ in pixels of an output `width` wide. */
+  private cameraBlur: { sigma: number; width: number } | null = null;
   private readonly tracker = new Tracker();
   private readonly lockButton = byId<HTMLButtonElement>('lock-corners');
   private lastConfidence = 0;
@@ -340,6 +362,7 @@ export class App {
         superResolve: this.superResToggle.checked,
         color: this.enhancer.color,
         field: this.enhancer.field,
+        calibration: this.enhancer.maps,
       };
       if (!renderer.render(frame)) return;
       this.updateStats(renderer);
@@ -394,6 +417,10 @@ export class App {
       }),
     );
     if (!this.autoDetect.checked) return;
+    // The calibration patterns are half black: keep the corners fitted on
+    // the white phase until they are measured.
+    const stage = this.calibrating?.found?.stage;
+    if (stage === 'lock' || stage === 'measure') return;
     const wasLocked = this.tracker.isLocked();
     const quad = this.tracker.update(r.quad, r.confidence, performance.now() / 1000);
     if (quad && quad !== this.quad) {
@@ -487,8 +514,9 @@ export class App {
 
   /**
    * Look for the shared screen showing the calibration page (calibrate.html),
-   * which alternates white and dark grey: the region that changes is the
-   * screen, whatever else in view is bright.
+   * which cycles through white and patterns (src/calibration/patterns.ts):
+   * the region that changes is the screen, whatever else in view is bright.
+   * Then lock the camera and measure the patterns (issues #28 to #32).
    */
   private toggleCalibration(): void {
     if (this.calibrating) {
@@ -503,14 +531,23 @@ export class App {
       calibration: new Calibration(),
       canvas: document.createElement('canvas'),
       lastFrame: 0,
+      lockedByUs: false,
+      locked: false,
       found: null,
+      measuring: null,
     };
     this.calibrateButton.textContent = 'Cancel calibration';
     const url = new URL('calibrate.html', location.href).href;
     this.setMessage(`On the screen you are sharing, open ${url} and press Start.`);
   }
 
-  private endCalibration(message: string): void {
+  private endCalibration(message: string, measured = false): void {
+    const c = this.calibrating;
+    if (c?.lockedByUs && !measured) {
+      // Give the camera back its automatic exposure.
+      this.lockAuto.checked = false;
+      void this.camera.setAutoLocked(false);
+    }
     this.calibrating = null;
     this.calibrateButton.textContent = 'Calibrate';
     this.setMessage(message);
@@ -533,17 +570,26 @@ export class App {
         f.stage = 'refining';
         this.refined = null;
         void this.refineCorners().finally(() => {
-          f.stage = 'color';
-          f.since = performance.now();
+          f.stage = 'lock';
+          void this.lockForCalibration(c).then(() => {
+            if (this.calibrating !== c) return;
+            f.stage = 'measure';
+            f.since = performance.now();
+            this.setMessage('Found the screen. Measuring its patterns…');
+          });
         });
-      } else if (f.stage === 'color') {
-        // Then measure flat field and white balance from the white screen.
-        f.whiteFrames = white ? f.whiteFrames + 1 : 0;
-        const stats = f.whiteFrames >= 2 ? this.renderer?.readStats() : null;
-        if (stats && this.enhancer.calibrate(stats.rgba, stats.width, stats.height)) {
-          this.endCalibration('Calibrated: corners locked, colour and brightness measured.');
-        } else if (stats || now - f.since > 5000) {
-          this.endCalibration('Calibrated: corners locked (colour could not be measured).');
+      } else if (f.stage === 'measure' && !c.measuring) {
+        // Let a just-locked camera settle before measuring.
+        if (now - f.since > (c.lockedByUs ? 600 : 0)) {
+          c.measuring = {
+            tpl: [],
+            width: 0,
+            height: 0,
+            samples: [],
+            last: null,
+            sharp: null,
+            start: now,
+          };
         }
       }
       return;
@@ -568,12 +614,85 @@ export class App {
         quad: step.quad,
         bright: brightestMean(c.calibration, step.quad),
         stage: 'refine',
-        whiteFrames: 0,
         since: now,
       };
       this.enhancer.reset();
       this.setMessage('Found the screen. Fitting its edges…');
     }
+  }
+
+  /**
+   * Lock exposure, focus and white balance for the measurement (issue #29),
+   * so every pattern is seen with the same camera settings. Leaves a lock
+   * the user set alone; without lock support, measures anyway.
+   */
+  private async lockForCalibration(c: NonNullable<App['calibrating']>): Promise<void> {
+    if (this.lockAuto.checked) {
+      c.locked = true;
+      return;
+    }
+    if (this.lockAuto.closest('[hidden]')) return;
+    const ok = await this.camera.setAutoLocked(true);
+    if (!ok || this.calibrating !== c) {
+      if (ok) void this.camera.setAutoLocked(false);
+      return;
+    }
+    this.lockAuto.checked = true;
+    c.locked = true;
+    c.lockedByUs = true;
+  }
+
+  /** Sort one statistics image into its calibration phase. */
+  private calibrationSample(
+    c: NonNullable<App['calibrating']>,
+    renderer: Renderer,
+    stats: Stats,
+  ): void {
+    const m = c.measuring!;
+    const now = performance.now();
+    if (stats.width !== m.width || stats.height !== m.height) {
+      // (Re)start at this size.
+      m.tpl = templates(stats.width, stats.height, renderer.aspect);
+      m.width = stats.width;
+      m.height = stats.height;
+      m.samples = Array.from({ length: PHASE_COUNT }, () => []);
+      m.last = null;
+      m.start = now;
+    }
+    const img = rgbaToLinear(stats.rgba, stats.width, stats.height);
+    const phase = classify(img, m.tpl);
+    // Two in a row: the camera is not caught between two patterns.
+    if (phase !== null && phase === m.last) {
+      const list = m.samples[phase]!;
+      if (list.length < 8) list.push(img);
+      if (phase === PHASE_COUNT - 1 && !m.sharp) m.sharp = outputGray(renderer);
+    }
+    m.last = phase;
+    const complete = m.samples.every((s) => s.length >= 2) && m.sharp !== null;
+    if (complete || now - m.start > 2.5 * CYCLE_S * 1000) this.finishCalibration(c, renderer);
+  }
+
+  private finishCalibration(c: NonNullable<App['calibrating']>, renderer: Renderer): void {
+    const m = c.measuring!;
+    const result = buildCalibration(m.samples, renderer.aspect, m.sharp ?? undefined);
+    if (!result) {
+      this.endCalibration(
+        'Calibrated: corners locked. The patterns could not be measured: is the page full screen and the whole screen in view?',
+      );
+      return;
+    }
+    this.enhancer.setCalibration(result, c.locked);
+    if (result.blur !== null && m.sharp) {
+      this.cameraBlur = { sigma: result.blur, width: m.sharp.width };
+    }
+    const parts = ['brightness and colour across the screen'];
+    if (result.curve) parts.push('tone curve');
+    if (result.matrix) parts.push('colours');
+    if (result.blur !== null) parts.push(`camera blur (${result.blur.toFixed(1)} px)`);
+    const lock = c.locked
+      ? ''
+      : ' The camera could not be locked, so brightness changes will make it less accurate.';
+    this.endCalibration(`Calibrated: corners locked; measured ${parts.join(', ')}.${lock}`, true);
   }
 
   /**
@@ -625,7 +744,14 @@ export class App {
     );
     try {
       const page = await this.textReader.readLayout(toCanvas(frame));
-      const lines = await styleLines(frame, linesFromOcr(page, frame.width, frame.height));
+      const blur = this.cameraBlur;
+      const blurs = blur ? blursAround((blur.sigma * frame.width) / blur.width) : MATCH_BLURS;
+      const lines = await styleLines(
+        frame,
+        linesFromOcr(page, frame.width, frame.height),
+        undefined,
+        blurs,
+      );
       if (!this.sharpTextToggle.checked || this.renderer !== renderer) return;
       // The screen changed while reading: this text is stale, read again.
       const now = renderer.readStats();
@@ -708,6 +834,13 @@ export class App {
    */
   private updateStats(renderer: Renderer): void {
     const stats = renderer.takeStats();
+    const c = this.calibrating;
+    if (c?.measuring) {
+      // Measuring the calibration: every statistics image counts.
+      if (stats) this.calibrationSample(c, renderer, stats);
+      renderer.requestStats();
+      return;
+    }
     if (stats && this.enhanceToggle.checked) this.enhancer.update(stats);
     const now = performance.now();
     if (!this.enhanceToggle.checked || now - this.lastStats < 500) return;
@@ -768,9 +901,11 @@ export class App {
   }
 
   private async applyLock(): Promise<void> {
+    this.enhancer.setLocked(this.lockAuto.checked);
     const ok = await this.camera.setAutoLocked(this.lockAuto.checked);
     if (!ok) {
       this.lockAuto.checked = false;
+      this.enhancer.setLocked(false);
       this.setMessage('This camera doesn’t allow locking exposure and focus.');
     }
   }
@@ -821,4 +956,18 @@ function fontSummary(lines: StyledLine[]): string {
   }
   const names = [...counts].sort((a, b) => b[1] - a[1]).map(([n]) => n);
   return names.length > 2 ? `${names.slice(0, 2).join(', ')} and others` : names.join(' and ');
+}
+
+/** Linear luma of the renderer's last output, for measuring blur. */
+function outputGray(
+  renderer: Renderer,
+): { gray: Float32Array; width: number; height: number } | null {
+  const out = renderer.readOutput();
+  if (!out) return null;
+  const img = rgbaToLinear(out.rgba, out.width, out.height);
+  const gray = new Float32Array(out.width * out.height);
+  for (let p = 0; p < gray.length; p++) {
+    gray[p] = luma(img.data[3 * p]!, img.data[3 * p + 1]!, img.data[3 * p + 2]!);
+  }
+  return { gray, width: out.width, height: out.height };
 }

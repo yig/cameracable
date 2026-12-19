@@ -131,7 +131,8 @@ text drawn crisply in a matching installed font:
    sized so the line's ink is as tall as observed (measured at half coverage,
    which a symmetric blur leaves in place), drawn word by word at the OCR
    boxes, and compared with the observed mask by normalized correlation
-   after blurring it to the best of a few blur widths. Matching blur matters:
+   after blurring it to the best of a few blur widths (a narrow range around
+   the camera's blur when calibration measured it). Matching blur matters:
    compared sharp, bold fonts win, because their wide strokes look like
    blurred thin ones. Regular weights are tried first, bold only for the
    three best families, on the 12 longest lines.
@@ -161,99 +162,71 @@ for exposure): a change hides the overlay, and once the content holds still
 for a moment the text is found again. A result that arrives after the
 content changed is thrown away. (Issue #19.)
 
-### Calibration page (`calibrate.html`, `src/detect/calibration.ts`)
+### Calibration (`calibrate.html`, `src/calibration/`, `src/detect/calibration.ts`)
 
-Optional: the shared device opens `calibrate.html`, which alternates the
-whole screen between white and dark grey, one second each (slow, to stay far
-from photosensitivity flash limits). **Calibrate** in the app then grabs
-detection-size frames ten times a second and keeps their per-pixel minimum
-and maximum (`BlinkAccumulator`). Their difference is bright exactly where
-the screen is, whatever else in view is bright, so the ordinary detector
-finds it on the difference image. The corners are locked and, on the next
-frame in the white phase, refined at full resolution. On a later white
-frame the enhancer is **colour-calibrated** (`Enhancer.calibrate`): flat
-field and white balance are measured from the plain white screen and then
-held fixed, while only the black level keeps following the content. Without
-calibration they are re-estimated from whatever the screen shows, which
-fails on content with little white. The calibration is dropped when the
-locked corners move or are unlocked. The accumulator restarts every few
-cycles so a bumped camera does not smear it, and gives up after 20 s.
-(Issues #15, #27.)
+Optional: the shared device opens `calibrate.html`, which goes full screen
+(or, on an iPhone, which has no Fullscreen API for pages, asks to be added to
+the Home Screen, where its own manifest opens it with no browser bars) and
+plays a fixed cycle of ten patterns, 0.75 s each (`src/calibration/patterns.ts`):
 
-### Evaluation (`eval/`)
+1. plain white;
+2. six **black windows**, each covering half the screen: the left half, the
+   middle half and the right half, then the same three vertically. Every
+   pattern is half white, so an automatic exposure barely moves, and every
+   spot is black in at least one window at least a quarter of the screen
+   from its edge, away from the bloom along the black/white boundary;
+3. a **grey ramp**: eight patches at known levels, shuffled so no half of
+   the screen is darker than the other (and the pattern cannot be confused
+   with a window);
+4. **colour patches**: red, green, blue, white, cyan, magenta, yellow, black;
+5. black **squares** tilted by 5°, whose edges give the camera's blur.
 
-`npm run eval` runs the whole detection pipeline (`src/detect/pipeline.ts`:
-detect at 480 px, refine at full resolution, as the app does) on 18
-pinhole-projected synthetic scenes at 1280×720, laptops, phones and a tablet
-under various poses and conditions, and on any annotated real photos in
-`eval/real/<screen>/` (see its README). It prints corner error in
-full-resolution pixels and aspect error, and fails unless every scored scene is within 2 px, the median is
-under 0.75 px and the aspect error is under 3%. Known limitations are listed
-with an issue number and reported but not scored. CI runs it.
+**Calibrate** in the app first finds the screen: detection-size frames ten
+times a second, their per-pixel minimum and maximum over a little more than
+one cycle (`BlinkAccumulator`). Their difference is bright exactly where the
+screen is, whatever else in view is bright, so the ordinary detector finds it
+on the difference image. The accumulator restarts every few cycles so a
+bumped camera does not smear it, and gives up after 45 s. The corners are
+locked and, on a frame of the white phase, refined at full resolution; they
+then stay put until the measurement ends (half-black patterns would mislead
+the detector).
 
-(Issues #4, #8, #14, #22.)
+Then the app **locks exposure, focus and white balance** where the camera
+allows it (issue #29), waits for it to settle, and reads the statistics image
+of every frame. `classify` (`src/calibration/measure.ts`) correlates each
+with the expected luma of every pattern and keeps it only if one pattern
+clearly wins two frames in a row (frames caught mid-change mix two patterns
+and fail). On a frame of the squares it also reads the full output image.
+Once every pattern has been seen twice (or after 2.5 cycles),
+`buildCalibration` turns the per-pattern medians into:
 
-### 3. Tracking (`src/track/`)
+- **white and black maps** (issue #28): the camera's reading of the screen's
+  white and black at every spot, so vignetting, the screen's own falloff,
+  colour cast and glare or room light (haze, often stronger on one side) are
+  all corrected per pixel. A spot's white is the average over the patterns
+  where it is white and far from an edge; its black is from the window that
+  covers it furthest from the window's edge. Exposure differences between
+  patterns are fitted first (least squares on log ratios of spots white in
+  both), so the maps survive a camera that could not be locked;
+- a **tone curve** (issue #31) per channel, from the ramp: the camera's
+  level of each patch against the screen's true linear level, monotone and
+  piecewise linear;
+- a **3×3 colour matrix** (issue #32), from the colour patches after the
+  maps and the curve, by least squares pulled towards identity and scaled
+  so white stays white;
+- the **camera blur** (issue #30): every edge of every square is fitted with
+  a blurred step (error function); the median width σ, in output pixels,
+  narrows the blur widths Sharp text tries (`blursAround`).
 
-The camera is assumed to be static (on a stand or propped up). The tracker
-smooths corners over time (One-Euro filter), locks once they are stable, and
-while locked only accepts a new detection that is confident and consistent,
-for example after someone bumps the camera. Manual corners from the UI
-override detection. (Issues #5, #6.)
-
-### 4. Geometry (`src/geometry/`)
-
-Pure, unit-tested math:
-
-- 4-point homography (DLT) and its inverse
-- quad utilities (ordering, convexity, area)
-- aspect-ratio estimation from the homography, snapping to common ratios
-  (issue #9)
-
-### 5. Rendering (`src/gl/`)
-
-A small WebGL2 pass framework. Each **pass** is a fragment shader plus its
-input textures, uniforms and output target (a texture or the canvas). Passes
-are deliberately self-contained (texture in, texture out, a few uniforms) so
-they port mechanically to WGSL for the WebGPU path.
-
-Per-frame passes, in order:
-
-| Pass      | What it does                                                                                                                                                                                                              | Issue    |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| upload    | Copy the current video frame into a texture                                                                                                                                                                               | #3       |
-| warp      | Map each output pixel through the homography into the camera frame and sample: bicubic, or up to 3×3 samples over the pixel's footprint where the warp shrinks the image, so resampling adds no aliasing                  | #3, #12  |
-| chroma ×2 | Edge-aware smoothing, horizontal then vertical: chroma over neighbours of similar brightness (colour moiré), brightness only over neighbours within ~5% (faint light/dark moiré ripples); text and shape edges stay sharp | #12, #25 |
-| color     | In linear light: divide by the smooth brightness falloff (flat field), white-balance gains, levels                                                                                                                        | #10, #11 |
-| sharpen   | Unsharp mask against a 5×5 blur, clamped to the nearby range plus a little slack: crisper text without halos (a plain copy when off); mipmapped for present                                                               | #20      |
-| super-res | ×2 CNN on brightness, in place of sharpen when the output is shown more than 1.25× larger than it is (see below)                                                                                                          | #20      |
-| temporal  | Running average with per-pixel change detection (noise, flicker)                                                                                                                                                          | #13      |
-| present   | Draw to the canvas, letterboxed to the target aspect ratio (mipmapped, so a smaller preview is anti-aliased)                                                                                                              | #3       |
-| overlay   | With sharp text on: blend the crisp text overlay (a 2D canvas at the shown size) over the presented image                                                                                                                 | #19      |
-
-**Super-resolution** (`src/gl/super-resolution.ts`). A projector usually
-shows the output larger than the camera captured it, and bilinear upscaling
-leaves text soft. A tiny convolutional network (about 1,800 weights, defined
-in `tools/sr/model.py`) predicts the brightness detail bilinear upscaling
-misses: a 3×3 convolution to 4 features, five 3×3 layers of CReLU (features
-and their negatives, so 8 inputs) to 4 features, and an output layer whose 4
-channels are the residuals of the 4 output pixels each input pixel becomes
-(pixel shuffle), added to bilinear upscaling of the colour image. Each layer
-is one pass at the input size that reads all 4 features from one RGBA16F
-texture with `texelFetch` (edges clamped), and 18 `mat4` uniforms hold its
-weights; a final pass at twice the size picks each pixel's residual. It
-needs half-float render targets (`EXT_color_buffer_float`) and is skipped
-without them. It replaces the sharpen pass rather than following it: the
-model already sharpens, and both together overshoot into hollow strokes.
-
-The model is trained in PyTorch on synthetic screens (slides, documents and
-UI drawn with many fonts) degraded like camera footage: blur from nearly
-sharp to badly out of focus, sub-pixel shifts, 2× area downsampling, exposure
-wobble and noise. `tools/sr/README.md` has the commands; `export.py` writes
-`src/gl/sr-weights.ts` and a golden input/output pair, and
-`src/gl/sr-reference.test.ts` runs the same computation on the CPU
-(`src/gl/sr-reference.ts`) against PyTorch's output, so a wrong weight
-layout fails the tests.
+The colour pass then works in its **calibrated mode**: per pixel and channel,
+`(camera − black) / (white − black)`, the curve, then the matrix. Nothing is
+estimated from the content any more. If the camera could not be locked, the
+exposure change is followed from the brightest content (the max image) over
+the white map, within a factor of 2. The calibration is dropped when the
+locked corners move or are unlocked. All of the measurement is pure code,
+tested against a simulated camera (vignette, cast, haze, a tone curve, extra
+saturation, exposure that changes per pattern, blur). (Issues #15, #27, #28
+to #32.)
 
 Statistics that span the whole image (white point, brightness model) change
 slowly, so twice a second the renderer draws its mipmapped warped image into a
@@ -373,6 +346,7 @@ src/
   track/              Temporal filtering and lock logic
   gl/                 WebGL2 context, pass framework, shaders
   quality/            Image statistics and correction parameters
+  calibration/        Calibration patterns, and measuring them (pure)
   platform/           Browser feature detection
   ui/                 Overlay, corner handles, controls
   pwa/                Service worker and install prompt

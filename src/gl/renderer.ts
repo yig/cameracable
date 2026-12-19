@@ -3,7 +3,7 @@ import { fitRect, outputSize } from '../geometry/layout';
 import { averageSides, roughAspect, toPixels } from '../geometry/quad';
 import { NO_CORRECTION, type ColorCorrection } from '../quality/color';
 import { FLAT_FIELD, type FieldCoeffs } from '../quality/flatfield';
-import type { Stats } from '../quality/enhancer';
+import type { CalibrationMaps, Stats } from '../quality/enhancer';
 import { Pass, type Viewport } from './pass';
 import { Profiler } from './profiler';
 import chromaSource from './shaders/chroma.frag.glsl?raw';
@@ -52,6 +52,8 @@ export interface Enhancement {
   color: ColorCorrection;
   /** Smooth brightness falloff across the screen (divided out). */
   field: FieldCoeffs;
+  /** Measured corrections; when set they replace `color` and `field`. */
+  calibration: CalibrationMaps | null;
 }
 
 /**
@@ -109,7 +111,11 @@ export class Renderer {
     superResolve: true,
     color: NO_CORRECTION,
     field: FLAT_FIELD,
+    calibration: null,
   };
+  /** Textures of the calibration maps, and which maps they hold. */
+  private readonly mapTextures: { white: WebGLTexture; black: WebGLTexture; curve: WebGLTexture };
+  private uploadedMaps: CalibrationMaps | null = null;
 
   constructor(readonly canvas: HTMLCanvasElement) {
     const gl = canvas.getContext('webgl2', {
@@ -138,6 +144,11 @@ export class Renderer {
     this.history = [new RenderTarget(gl, false, float), new RenderTarget(gl, false, float)];
     this.stats = new RenderTarget(gl);
     this.statsReader = new AsyncReader(gl);
+    this.mapTextures = {
+      white: createTexture(gl),
+      black: createTexture(gl),
+      curve: createTexture(gl),
+    };
     this.extremes = new Pass(gl, extremesSource, 'extremes');
     this.warp = new Pass(gl, warpSource, 'warp');
     this.color = new Pass(gl, colorSource, 'color');
@@ -207,12 +218,24 @@ export class Renderer {
         colorInput = this.chromaB;
       }
       this.corrected.resize(size.width, size.height);
+      const maps = e.calibration;
+      if (maps) this.uploadMaps(maps);
       this.color.run(this.corrected, (p) => {
         p.texture('uImage', colorInput.texture);
         p.vec3('uGains', ...e.color.gains);
         p.float('uBlack', e.color.black);
         p.float('uWhite', e.color.white);
         p.floats('uField', e.field);
+        p.int('uMapped', maps ? 1 : 0);
+        if (maps) {
+          p.texture('uWhiteMap', this.mapTextures.white);
+          p.texture('uBlackMap', this.mapTextures.black);
+          p.texture('uCurve', this.mapTextures.curve);
+          p.float('uExposure', maps.exposure);
+          p.int('uUseCurve', maps.curve ? 1 : 0);
+          p.float('uCurvePoints', maps.curve ? maps.curve.length / 3 : 2);
+          p.mat3('uMatrix', maps.matrix);
+        }
       });
       // Shown larger than it was captured: super-resolve instead of
       // sharpening (the model sharpens too; doing both overshoots).
@@ -380,6 +403,31 @@ export class Renderer {
     }
   }
 
+  /** Upload calibration maps to textures when they change. */
+  private uploadMaps(maps: CalibrationMaps): void {
+    const prev = this.uploadedMaps;
+    if (
+      prev &&
+      prev.white === maps.white &&
+      prev.black === maps.black &&
+      prev.curve === maps.curve
+    ) {
+      return;
+    }
+    const gl = this.gl;
+    const upload = (tex: WebGLTexture, width: number, height: number, rgb: Float32Array) => {
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB16F, width, height, 0, gl.RGB, gl.FLOAT, rgb);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    };
+    upload(this.mapTextures.white, maps.white.width, maps.white.height, maps.white.data);
+    upload(this.mapTextures.black, maps.black.width, maps.black.height, maps.black.data);
+    const curve = maps.curve ?? new Float32Array([0, 0, 0, 1, 1, 1]);
+    upload(this.mapTextures.curve, curve.length / 3, 1, curve);
+    this.uploadedMaps = maps;
+  }
+
   dispose(): void {
     for (const p of [
       this.warp,
@@ -408,6 +456,7 @@ export class Renderer {
     this.statsReader.dispose();
     this.sr?.dispose();
     this.gl.deleteTexture(this.overlayTexture);
+    for (const t of Object.values(this.mapTextures)) this.gl.deleteTexture(t);
     this.video.dispose();
   }
 }

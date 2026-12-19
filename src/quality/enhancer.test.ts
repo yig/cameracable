@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { linearToSrgb } from './color';
-import { Enhancer } from './enhancer';
-import { evalField } from './flatfield';
+import type { CalibrationResult } from '../calibration/measure';
+import { Enhancer, type Stats } from './enhancer';
 
 const W = 64;
 const H = 40;
@@ -28,40 +28,59 @@ function frame(content: (x: number, y: number) => number): Uint8Array {
   return out;
 }
 
-const white = frame(() => 1);
 /** A dark slide: mostly near-black with a few bright coloured blocks. */
 const darkSlide = frame((x, y) => (x > 10 && x < 30 && y > 10 && y < 20 ? 0.9 : 0.04));
-/** The same slide under room light, which lifts everything. */
-const hazySlide = frame((x, y) => 0.3 + 0.7 * (x > 10 && x < 30 && y > 10 && y < 20 ? 0.9 : 0.04));
 
-describe('Enhancer.calibrate', () => {
-  it('measures white balance and falloff from a white frame', () => {
+/** A calibration whose white map reads `level` everywhere, black 0.02. */
+function calibration(level: number): CalibrationResult {
+  const img = (v: number) => ({ width: W, height: H, data: new Float32Array(W * H * 3).fill(v) });
+  return {
+    white: img(level),
+    black: img(0.02),
+    curve: null,
+    matrix: null,
+    blur: null,
+    exposures: [],
+  };
+}
+
+/** An even frame at linear level `v`, with matching min and max images. */
+function even(v: number): Stats {
+  const rgba = new Uint8Array(W * H * 4);
+  for (let p = 0; p < W * H; p++) {
+    rgba.fill(Math.round(255 * linearToSrgb(v)), 4 * p, 4 * p + 3);
+    rgba[4 * p + 3] = 0;
+  }
+  return { width: W, height: H, rgba, min: rgba, max: rgba };
+}
+
+describe('Enhancer.setCalibration', () => {
+  it('uses the measured maps, fixed while the camera is locked', () => {
     const e = new Enhancer();
-    expect(e.calibrate(white, W, H)).toBe(true);
+    e.setCalibration(calibration(0.5), true);
     expect(e.calibrated).toBe(true);
-    const [r, g, b] = e.color.gains;
-    expect(g / r).toBeCloseTo(1 / 0.8, 1);
-    expect(b / r).toBeCloseTo(1 / 0.6, 1);
-    // The field is darker at the corner than at the centre, like the vignette.
-    expect(evalField(e.field, 0, 0)).toBeLessThan(0.9 * evalField(e.field, 0.5, 0.5));
+    expect(e.maps!.matrix).toEqual([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+    const before = e.maps;
+    for (let i = 0; i < 5; i++) e.update({ width: W, height: H, rgba: darkSlide });
+    for (let i = 0; i < 5; i++) e.update(even(0.8));
+    expect(e.maps).toBe(before);
+    expect(e.maps!.exposure).toBe(1);
   });
 
-  it('keeps the calibrated white while content changes, but follows black', () => {
+  it('follows exposure through the brightest content when unlocked', () => {
     const e = new Enhancer();
-    e.calibrate(white, W, H);
-    const before = { ...e.color };
-    for (let i = 0; i < 5; i++) e.update({ width: W, height: H, rgba: darkSlide });
-    expect(e.color.gains).toEqual(before.gains);
-    expect(e.color.white).toBe(before.white);
-    expect(e.color.black).toBe(0);
-    for (let i = 0; i < 10; i++) e.update({ width: W, height: H, rgba: hazySlide });
-    expect(e.color.black).toBeGreaterThan(0.05);
+    e.setCalibration(calibration(0.5), false);
+    // The camera brightened: white now reads 0.75 (1.5×).
+    for (let i = 0; i < 30; i++) e.update(even(0.75));
+    expect(e.maps!.exposure).toBeGreaterThan(1.4);
+    expect(e.maps!.exposure).toBeLessThan(1.6);
   });
 
   it('forgets the calibration on reset', () => {
     const e = new Enhancer();
-    e.calibrate(white, W, H);
+    e.setCalibration(calibration(0.5), true);
     e.reset();
     expect(e.calibrated).toBe(false);
+    expect(e.maps).toBeNull();
   });
 });

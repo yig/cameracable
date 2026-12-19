@@ -67,6 +67,10 @@ export class Pass {
     gl.uniform1i(this.location(name), unit);
   }
 
+  int(name: string, v: number): void {
+    this.gl.uniform1i(this.location(name), v);
+  }
+
   float(name: string, v: number): void {
     this.gl.uniform1f(this.location(name), v);
   }

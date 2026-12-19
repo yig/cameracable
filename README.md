@@ -43,10 +43,12 @@ adds the detail plain upscaling would blur.
 
 If the screen is hard to find (other bright things in view, a dark screen),
 press **Calibrate** and open the calibration page it names
-(`calibrate.html`) on the screen you are sharing. That page turns the screen
-white and dark grey once a second; the app locks onto whatever blinks, and
-also measures the screen's white and its uneven brightness from the white
-phase, so colours stay right whatever is shown next.
+(`calibrate.html`) on the screen you are sharing. That page goes full screen
+and cycles through white, half-black windows, a grey ramp, colour patches and
+tilted squares. The app locks onto whatever blinks, locks the camera's
+exposure, and measures the screen's white and black at every spot, the
+camera's tone curve and colours, and its blur, so colours and blacks stay
+right whatever is shown next.
 
 | Key        | Action                                         |
 | ---------- | ---------------------------------------------- |

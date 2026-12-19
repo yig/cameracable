@@ -3,6 +3,7 @@ import { fitSize, installedFonts, renderMask, type FontCandidate } from './fonts
 import type { StyledLine, TextLine } from './layout';
 import {
   blurredMatch,
+  MATCH_BLURS,
   chooseFonts,
   columnMatch,
   harmonizeSizes,
@@ -30,6 +31,8 @@ export async function styleLines(
   img: Pixels,
   lines: TextLine[],
   fonts: FontCandidate[] = installedFonts(),
+  /** Camera blur widths to try, in pixels of `img` (default: a wide range). */
+  blurs: number[] = MATCH_BLURS,
 ): Promise<StyledLine[]> {
   // Rendering hundreds of candidates takes a while: give the frame loop
   // its turn every few milliseconds.
@@ -82,7 +85,7 @@ export async function styleLines(
     const { mask, stretch } = renderMask(m.line, font, size, img.width, img.height, m.rect);
     // Median stretch: words misread from icons or neighbouring panes are
     // far off whatever the font, and should not decide it.
-    const s = blurredMatch(m.mask, mask, m.rect.w, m.rect.h) - 0.5 * median(stretch);
+    const s = blurredMatch(m.mask, mask, m.rect.w, m.rect.h, blurs) - 0.5 * median(stretch);
     await yieldNow();
     return s;
   };
@@ -138,7 +141,7 @@ export async function styleLines(
       const base = size;
       for (const f of [0.96, 1, 1.04, 1.08, 1.12]) {
         const { mask } = renderMask(m.line, font, base * f, img.width, img.height, m.rect);
-        const score = blurredMatch(m.mask, mask, m.rect.w, m.rect.h);
+        const score = blurredMatch(m.mask, mask, m.rect.w, m.rect.h, blurs);
         if (score > best) {
           best = score;
           size = base * f;
@@ -166,7 +169,7 @@ export async function styleLines(
       if (stretch[k]! > MAX_STRETCH) return false;
       const x0 = w.box.x0 * img.width - m.rect.x0 - 1;
       const x1 = w.box.x1 * img.width - m.rect.x0 + 1;
-      return columnMatch(m.mask, mask, m.rect.w, m.rect.h, x0, x1) >= MIN_WORD_MATCH;
+      return columnMatch(m.mask, mask, m.rect.w, m.rect.h, x0, x1, blurs) >= MIN_WORD_MATCH;
     });
     const span = verifiedSpan(ok);
     if (!span) continue;

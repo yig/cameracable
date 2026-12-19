@@ -1,6 +1,6 @@
 import type { Quad } from '../geometry/homography';
 import { BlinkAccumulator } from './blink';
-import { CALIBRATION_PERIOD_S } from './constants';
+import { CYCLE_S } from '../calibration/patterns';
 import { detectScreen } from './detector';
 import { sumInPolygon, type GrayImage } from './image';
 
@@ -12,8 +12,9 @@ export type CalibrationStep =
 
 /**
  * Finds the shared screen while it shows the calibration page: frames are
- * accumulated over a little more than one white/grey cycle, and the region
- * that changed is detected like a bright screen. The accumulator restarts
+ * accumulated over a little more than one cycle of its patterns (every spot
+ * of the screen is white in some and black in others), and the region that
+ * changed is detected like a bright screen. The accumulator restarts
  * every few cycles so a bumped camera or a passing hand does not smear it.
  * Pure: frames in, decisions out, so it is unit-tested without a camera.
  */
@@ -22,10 +23,15 @@ export class Calibration {
   private started = -1;
   private lastTry = -1;
 
+  private readonly windowS: number;
+
   constructor(
-    private readonly timeoutS = 20,
-    private readonly windowS = 2.5 * CALIBRATION_PERIOD_S,
-  ) {}
+    private readonly timeoutS = 45,
+    /** Length of the page's pattern cycle, seconds. */
+    private readonly cycleS = CYCLE_S,
+  ) {
+    this.windowS = 2.5 * cycleS;
+  }
 
   /** Feed a grayscale detection-size frame taken at time `t` (seconds). */
   add(img: GrayImage, t: number): CalibrationStep {
@@ -34,7 +40,7 @@ export class Calibration {
     if (this.blink.frames > 0 && this.blink.duration > this.windowS) this.blink.reset();
     this.blink.add(img, t);
     // Try once a full cycle has been seen, then twice a second.
-    if (this.blink.duration < 1.1 * CALIBRATION_PERIOD_S || t - this.lastTry < 0.5) {
+    if (this.blink.duration < 1.05 * this.cycleS || t - this.lastTry < 0.5) {
       return { kind: 'waiting' };
     }
     this.lastTry = t;

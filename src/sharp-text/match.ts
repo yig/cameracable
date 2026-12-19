@@ -65,6 +65,15 @@ export function gaussianBlur(
 export const MATCH_BLURS = [0.5, 0.9, 1.4, 2.0];
 
 /**
+ * Blur widths to try when the camera's blur σ is known (measured by
+ * calibration, issue #30): a narrow range around it, which is quicker and
+ * keeps a bold font from matching a thin, blurrier stroke.
+ */
+export function blursAround(sigma: number): number[] {
+  return [0.75, 1, 1.3].map((f) => Math.max(0.3, f * sigma));
+}
+
+/**
  * How well a sharp rendering explains the observed ink, once blurred like
  * the camera blurred it: the best correlation over the blur widths. Without
  * matching the blur, bold fonts win (their wide strokes look like blurred

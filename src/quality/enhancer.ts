@@ -6,8 +6,23 @@ import {
   rgbaToLinear,
   type ColorCorrection,
   type ColorInputs,
+  type RgbImage,
 } from './color';
+import type { CalibrationResult } from '../calibration/measure';
 import { FLAT_FIELD, fitFlatField, flatten, type FieldCoeffs } from './flatfield';
+
+/** Calibrated colour correction, as the renderer's colour pass uses it. */
+export interface CalibrationMaps {
+  /** Camera reading of the screen's white and black per location, linear RGB. */
+  white: RgbImage;
+  black: RgbImage;
+  /** Tone curve samples, interleaved RGB, or null for none. */
+  curve: Float32Array | null;
+  /** 3×3 colour matrix, row-major. */
+  matrix: number[];
+  /** Camera exposure relative to the calibration's (drifts when unlocked). */
+  exposure: number;
+}
 
 /** Statistics images of the straightened screen (see `Renderer.readStats`). */
 export interface Stats {
@@ -32,60 +47,35 @@ export class Enhancer {
   color: ColorCorrection = NO_CORRECTION;
   field: FieldCoeffs = FLAT_FIELD;
   private primed = false;
-  private calibration: {
-    field: FieldCoeffs;
-    gains: [number, number, number];
-    white: number;
-  } | null = null;
+  /** Calibrated corrections (see `setCalibration`), or null. */
+  maps: CalibrationMaps | null = null;
+  /** Whether the camera's exposure stays fixed while calibrated. */
+  private locked = true;
 
-  /** Whether flat field and white come from a calibration (see `calibrate`). */
+  /** Whether the colour comes from a calibration (see `setCalibration`). */
   get calibrated(): boolean {
-    return this.calibration !== null;
+    return this.maps !== null;
   }
 
   /**
-   * Measure flat field and white point from a frame of the screen showing
-   * plain white (the calibration page). Until `reset`, they stay fixed and
-   * only the black level follows the content. Returns false if the frame
-   * does not look like an evenly lit white screen.
+   * Use measured corrections until `reset`. With the camera's exposure
+   * locked they stay fixed; otherwise the white map's level follows the
+   * brightest content, which exposure changes move.
    */
-  calibrate(rgba: Uint8Array, width: number, height: number): boolean {
-    const img = rgbaToLinear(rgba, width, height);
-    // The whole frame is known to be white, so strong falloff is believable.
-    const field = fitFlatField(img, 0.12);
-    if (field === FLAT_FIELD) return false;
-    const flat = flatten(img, field);
-    // Average the middle of the brightness range: no bezel, no hot spots.
-    const n = width * height;
-    const lum = Array.from({ length: n }, (_, p) =>
-      luma(flat.data[3 * p]!, flat.data[3 * p + 1]!, flat.data[3 * p + 2]!),
-    );
-    const sorted = [...lum].sort((a, b) => a - b);
-    const lo = sorted[Math.floor(0.2 * (n - 1))]!;
-    const hi = sorted[Math.floor(0.9 * (n - 1))]!;
-    let r = 0;
-    let g = 0;
-    let b = 0;
-    let count = 0;
-    for (let p = 0; p < n; p++) {
-      if (lum[p]! < lo || lum[p]! > hi) continue;
-      r += flat.data[3 * p]!;
-      g += flat.data[3 * p + 1]!;
-      b += flat.data[3 * p + 2]!;
-      count++;
-    }
-    if (count === 0 || r <= 0 || g <= 0 || b <= 0) return false;
-    const maxC = Math.max(r, g, b);
-    const gains: [number, number, number] = [maxC / r, maxC / g, maxC / b];
-    const white = Math.max(
-      0.3,
-      Math.min(1, luma(r * gains[0], g * gains[1], b * gains[2]) / count),
-    );
-    this.calibration = { field, gains, white };
-    this.field = field;
-    this.color = { gains, white, black: Math.min(this.color.black, 0.35 * white) };
-    this.primed = true;
-    return true;
+  setCalibration(result: CalibrationResult, locked: boolean): void {
+    this.maps = {
+      white: result.white,
+      black: result.black,
+      curve: result.curve,
+      matrix: result.matrix ?? [1, 0, 0, 0, 1, 0, 0, 0, 1],
+      exposure: 1,
+    };
+    this.locked = locked;
+  }
+
+  /** The camera's exposure was locked or unlocked. */
+  setLocked(locked: boolean): void {
+    this.locked = locked;
   }
 
   update(stats: Stats): void {
@@ -97,16 +87,8 @@ export class Enhancer {
       bright: stats.max && flatten(rgbaToLinear(stats.max, width, height), field),
       dark: stats.min && flatten(rgbaToLinear(stats.min, width, height), field),
     });
-    const cal = this.calibration;
-    if (cal) {
-      // Calibrated: only the black level comes from the content.
-      const est = estimateColor(flatten(img, cal.field), inputs(cal.field));
-      const black = Math.min(est.black, 0.35 * cal.white);
-      this.color = {
-        gains: cal.gains,
-        white: cal.white,
-        black: this.color.black + (black - this.color.black) * BLEND,
-      };
+    if (this.maps) {
+      if (!this.locked) this.followExposure(stats, this.maps);
       return;
     }
     // Even out the brightness first, then judge white and black on the result.
@@ -123,8 +105,34 @@ export class Enhancer {
     this.primed = true;
   }
 
+  /**
+   * Unlocked camera: estimate the exposure change from the brightest
+   * content (the max image, where not clipped), which should read as the
+   * white map there. Content without white underestimates it, so this only
+   * ranges within a factor of 2 and eases slowly.
+   */
+  private followExposure(stats: Stats, maps: CalibrationMaps): void {
+    if (!stats.max || stats.width !== maps.white.width || stats.height !== maps.white.height) {
+      return;
+    }
+    const max = rgbaToLinear(stats.max, stats.width, stats.height);
+    const w = maps.white.data;
+    const ratios: number[] = [];
+    for (let p = 0; p < stats.width * stats.height; p++) {
+      if (stats.max[4 * p + 3]! >= 128) continue;
+      const lw = luma(w[3 * p]!, w[3 * p + 1]!, w[3 * p + 2]!);
+      const lm = luma(max.data[3 * p]!, max.data[3 * p + 1]!, max.data[3 * p + 2]!);
+      if (lw > 1e-3) ratios.push(lm / lw);
+    }
+    if (ratios.length < 16) return;
+    ratios.sort((a, b) => a - b);
+    const target = Math.max(0.5, Math.min(2, ratios[Math.floor(0.99 * (ratios.length - 1))]!));
+    this.maps = { ...maps, exposure: maps.exposure + (target - maps.exposure) * BLEND };
+  }
+
   reset(): void {
-    this.calibration = null;
+    this.maps = null;
+    this.locked = true;
     this.color = NO_CORRECTION;
     this.field = FLAT_FIELD;
     this.primed = false;

@@ -47,7 +47,7 @@ describe('BlinkAccumulator', () => {
 
 describe('Calibration', () => {
   it('finds the blinking screen among bright distractors', () => {
-    const c = new Calibration();
+    const c = new Calibration(20, 2);
     let step = c.add(frame(0), 0);
     for (let t = 0.1; t < 4 && step.kind === 'waiting'; t += 0.1) step = c.add(frame(t), t);
     expect(step.kind).toBe('found');
@@ -57,7 +57,7 @@ describe('Calibration', () => {
   });
 
   it('gives up after the timeout when nothing blinks', () => {
-    const c = new Calibration(5);
+    const c = new Calibration(5, 2);
     const still = frame(0);
     let step = c.add(still, 0);
     for (let t = 0.1; t < 6 && step.kind === 'waiting'; t += 0.1) step = c.add(still, t);

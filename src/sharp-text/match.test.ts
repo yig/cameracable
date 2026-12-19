@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   blurredMatch,
+  blursAround,
   chooseFonts,
   columnMatch,
   gaussianBlur,
@@ -116,5 +117,12 @@ describe('verifiedSpan', () => {
     expect(verifiedSpan([true, false, true])).toBeNull();
     expect(verifiedSpan([false, false])).toBeNull();
     expect(verifiedSpan([true])).toEqual([0, 1]);
+  });
+});
+
+describe('blursAround', () => {
+  it('tries a narrow range around the measured blur', () => {
+    expect(blursAround(2)).toEqual([1.5, 2, 2.6]);
+    expect(Math.min(...blursAround(0.2))).toBeGreaterThanOrEqual(0.3);
   });
 });
