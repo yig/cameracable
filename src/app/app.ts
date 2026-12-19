@@ -8,6 +8,7 @@ import { DETECT_WIDTH_PX } from '../detect/constants';
 import { rgbaToGray } from '../detect/image';
 import type { DetectResponse } from '../detect/protocol';
 import { Renderer } from '../gl/renderer';
+import { TextReader } from '../ocr/reader';
 import { Tracker } from '../track/tracker';
 import { KeepAwake } from '../platform/wake-lock';
 import { Enhancer } from '../quality/enhancer';
@@ -49,6 +50,10 @@ export class App {
   private manual = false;
   private detector: DetectorClient | null = null;
   private readonly calibrateButton = byId<HTMLButtonElement>('calibrate');
+  private readonly readTextButton = byId<HTMLButtonElement>('read-text');
+  private readonly textPanel = byId('text-panel');
+  private readonly textOutput = byId<HTMLTextAreaElement>('text-output');
+  private readonly textReader = new TextReader();
   /** Set while looking for the calibration page on the shared screen. */
   private calibrating: {
     calibration: Calibration;
@@ -104,6 +109,11 @@ export class App {
     this.chooseDisplayButton.addEventListener('click', () => void this.chooseDisplay());
     this.lockButton.addEventListener('click', () => this.toggleLock());
     this.calibrateButton.addEventListener('click', () => this.toggleCalibration());
+    this.readTextButton.addEventListener('click', () => void this.readText());
+    byId('close-text').addEventListener('click', () => (this.textPanel.hidden = true));
+    byId('copy-text').addEventListener('click', () => {
+      void navigator.clipboard?.writeText(this.textOutput.value).catch(() => undefined);
+    });
     this.aspectSelect.replaceChildren(
       ...[
         ['auto', 'Auto'],
@@ -464,6 +474,38 @@ export class App {
       this.updateDetectStatus();
       c.found = { quad: step.quad, bright: brightestMean(c.calibration, step.quad) };
       this.setMessage('Found the screen. Fitting its edges…');
+    }
+  }
+
+  /**
+   * Recognize the text on the straightened screen (Tesseract.js, loaded on
+   * first use) and show it, ready to copy.
+   */
+  private async readText(): Promise<void> {
+    const frame = this.renderer?.readOutput();
+    if (!frame) {
+      this.setMessage('Start the camera first.');
+      return;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = frame.width;
+    canvas.height = frame.height;
+    const pixels = new ImageData(new Uint8ClampedArray(frame.rgba), frame.width, frame.height);
+    canvas.getContext('2d')!.putImageData(pixels, 0, 0);
+    this.readTextButton.disabled = true;
+    this.setMessage('Reading text… (the first time loads about 3 MB)');
+    try {
+      const r = await this.textReader.read(canvas);
+      this.textOutput.value = r.text;
+      byId('text-confidence').textContent = r.text
+        ? `confidence ${Math.round(r.confidence * 100)}%`
+        : 'no text found';
+      this.textPanel.hidden = false;
+      this.setMessage('');
+    } catch (err) {
+      this.setMessage(`Could not read text: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      this.readTextButton.disabled = false;
     }
   }
 

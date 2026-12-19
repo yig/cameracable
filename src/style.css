@@ -235,3 +235,16 @@ button.primary:hover {
 .frame.presenting.idle {
   cursor: none;
 }
+
+.text-panel textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font:
+    14px/1.4 ui-monospace,
+    monospace;
+  background: #111;
+  color: #eee;
+  border: 1px solid #444;
+  border-radius: 6px;
+  padding: 0.6rem;
+}

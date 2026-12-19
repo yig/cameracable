@@ -54,5 +54,17 @@ sw.addEventListener('fetch', (event) => {
   }
   // Hashed assets never change, so the cache wins. Module scripts are CORS
   // requests with an Origin header, so a `Vary: Origin` reply would not match.
-  event.respondWith(caches.match(req, { ignoreVary: true }).then((hit) => hit ?? fetch(req)));
+  // Text recognition files are not precached (they are large and optional);
+  // keep them once fetched so recognition works offline after first use.
+  const keep = new URL(req.url).pathname.includes('/ocr/');
+  event.respondWith(
+    caches.match(req, { ignoreVary: true }).then(
+      (hit) =>
+        hit ??
+        fetch(req).then(async (res) => {
+          if (keep && res.ok) await (await caches.open(CACHE)).put(req, res.clone());
+          return res;
+        }),
+    ),
+  );
 });

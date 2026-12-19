@@ -98,6 +98,17 @@ the gradient peak; steps must clear a noise floor taken from the profile.
 `src/detect/synthetic.ts` renders seeded synthetic scenes with a known screen
 for tests and evaluation.
 
+### Text recognition (`src/ocr/`)
+
+**Read text** reads the final enhanced output back at full resolution
+(`Renderer.readOutput`) and runs Tesseract.js (LSTM engine, compact English
+model) on it in Tesseract's own worker. Tesseract.js is imported lazily, and
+its worker, WASM engine builds and model are served from the app's `ocr/`
+folder (`ocrAssetsPlugin` in `vite.config.ts` copies them from
+`node_modules`), not from a CDN. They are left out of the service worker's
+precache, since they are large and optional, and cached on first use. (Issue
+#18.)
+
 ### Calibration page (`calibrate.html`, `src/detect/calibration.ts`)
 
 Optional: the shared device opens `calibrate.html`, which alternates the
@@ -240,6 +251,7 @@ src/
   platform/           Browser feature detection
   ui/                 Overlay, corner handles, controls
   pwa/                Service worker and install prompt
+  ocr/                Text recognition (Tesseract.js, loaded on demand)
 public/               Manifest and icons, copied to the site root
 eval/                 Detection benchmark: synthetic scenes and real photos
 docs/                 Design documents

@@ -234,6 +234,17 @@ export class Renderer {
     return { width, height, rgba: this.stats.read() };
   }
 
+  /**
+   * The straightened (and, if enabled, enhanced) image at full output
+   * resolution, as RGBA bytes with row 0 at the top. Call after `render`;
+   * this stalls the GPU, so use it only on demand (text recognition).
+   */
+  readOutput(): { width: number; height: number; rgba: Uint8Array } | null {
+    const target = this.enhancement.enabled ? this.sharpened : this.warped;
+    if (target.width === 0) return null;
+    return { width: target.width, height: target.height, rgba: target.read() };
+  }
+
   /** Match the canvas's backing store to its displayed size. */
   private resizeCanvas(): void {
     const dpr = window.devicePixelRatio || 1;

@@ -56,6 +56,7 @@
       <button id="lock-corners" type="button">Lock corners</button>
       <button id="tap-corners" type="button">Tap corners</button>
       <button id="calibrate" type="button">Calibrate</button>
+      <button id="read-text" type="button">Read text</button>
       <label class="control" hidden>
         <input id="lock-auto" type="checkbox" />
         <span>Lock exposure &amp; focus</span>
@@ -92,6 +93,16 @@
         <figcaption>Straightened · press F or Present for full screen</figcaption>
       </figure>
     </main>
+
+    <section id="text-panel" class="panel text-panel" hidden>
+      <h2>Text on the screen</h2>
+      <textarea id="text-output" rows="10" readonly></textarea>
+      <p>
+        <button id="copy-text" type="button">Copy</button>
+        <button id="close-text" type="button">Close</button>
+        <span id="text-confidence" class="info"></span>
+      </p>
+    </section>
 
     <script type="module" src="/src/main.ts"></script>
   </body>
