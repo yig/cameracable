@@ -148,11 +148,13 @@ export class Renderer {
           p.texture('uImage', chromaInput.texture);
           p.vec2('uStep', tap / size.width, 0);
           p.float('uStrength', e.descreen);
+          p.float('uLuma', e.descreen);
         });
         this.chroma.run(this.chromaB, (p) => {
           p.texture('uImage', this.chromaA.texture);
           p.vec2('uStep', 0, tap / size.height);
           p.float('uStrength', e.descreen);
+          p.float('uLuma', e.descreen);
         });
         colorInput = this.chromaB;
       }
