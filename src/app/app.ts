@@ -19,6 +19,7 @@ import { linesFromOcr, type StyledLine } from '../sharp-text/layout';
 import { styleLines } from '../sharp-text/sharp-text';
 import { MATCH_BLURS, blursAround } from '../sharp-text/match';
 import { Tracker } from '../track/tracker';
+import { isHandheld } from '../platform/device';
 import { KeepAwake } from '../platform/wake-lock';
 import { Enhancer } from '../quality/enhancer';
 import { SpeedGovernor } from './speed';
@@ -41,6 +42,7 @@ export class App {
   private readonly camera: Camera;
   private readonly startButton = byId<HTMLButtonElement>('start');
   private readonly cameraSelect = byId<HTMLSelectElement>('camera-select');
+  private readonly resolution = byId<HTMLSelectElement>('resolution');
   private readonly lockAuto = byId<HTMLInputElement>('lock-auto');
   private readonly exposure = byId<HTMLInputElement>('exposure');
   private readonly info = byId<HTMLSpanElement>('info');
@@ -170,6 +172,21 @@ export class App {
     this.lockButton.addEventListener('click', () => this.toggleLock());
     this.calibrateButton.addEventListener('click', () => this.toggleCalibration());
     this.readTextButton.addEventListener('click', () => void this.readText());
+    if (isHandheld()) this.startLight();
+    this.resolution.addEventListener('change', () => {
+      if (this.camera.track) void this.startCamera(this.cameraSelect.value || undefined);
+    });
+    for (const toggle of [
+      this.superResToggle,
+      this.sharpenToggle,
+      this.moireToggle,
+      this.denoiseToggle,
+    ]) {
+      // The clean-up steps only run as part of Enhance.
+      toggle.addEventListener('change', () => {
+        if (toggle.checked) this.enhanceToggle.checked = true;
+      });
+    }
     // A step turned back on by hand gets a fresh chance to keep up.
     for (const toggle of [
       this.superResToggle,
@@ -355,10 +372,25 @@ export class App {
     return m < 1 ? 1 / ratio : ratio;
   }
 
+  /** Phones and tablets: a smaller picture and no enhancements, until asked. */
+  private startLight(): void {
+    this.resolution.value = '1920';
+    for (const toggle of [
+      this.enhanceToggle,
+      this.superResToggle,
+      this.sharpenToggle,
+      this.moireToggle,
+      this.denoiseToggle,
+    ]) {
+      toggle.checked = false;
+    }
+  }
+
   async startCamera(deviceId?: string): Promise<void> {
     this.setMessage('');
     this.startButton.disabled = true;
     try {
+      this.camera.idealWidth = Number(this.resolution.value);
       const info = await this.camera.start(deviceId);
       this.startButton.textContent = 'Restart camera';
       await this.populateCameras();
@@ -391,6 +423,14 @@ export class App {
     }
     let lastAspect = 0;
     this.stopLoop = runFrameLoop(this.camera.video, (presented) => {
+      if (this.paused) {
+        // Do no work but keep the frozen image on screen (it must be redrawn
+        // if the canvas is resized, e.g. on entering full screen).
+        if (renderer.isContextLost) return;
+        renderer.canvasSize = this.projector.pixelSize;
+        renderer.presentLast();
+        return;
+      }
       if (this.autoDetect.checked) {
         this.detector ??= new DetectorClient((r) => this.onDetection(r));
         // While locked, detection only watches for the camera being bumped.
@@ -400,12 +440,6 @@ export class App {
       if (this.calibrating) this.calibrationStep();
       if (renderer.isContextLost) return;
       renderer.canvasSize = this.projector.pixelSize;
-      if (this.paused) {
-        // Keep the frozen image on screen (it must be redrawn if the canvas
-        // is resized, e.g. on entering full screen).
-        renderer.presentLast();
-        return;
-      }
       const frame = { video: this.camera.video, quad: this.quad, aspect: this.outputAspect() };
       renderer.enhancement = {
         enabled: this.enhanceToggle.checked,
@@ -596,6 +630,7 @@ export class App {
       this.setMessage('Start the camera first.');
       return;
     }
+    if (this.paused) this.togglePause(); // calibration needs live frames
     this.calibrating = {
       calibration: new Calibration(),
       canvas: document.createElement('canvas'),
@@ -755,6 +790,7 @@ export class App {
       return;
     }
     this.enhancer.setCalibration(result, c.locked);
+    this.enhanceToggle.checked = true; // it applies the calibration
     if (result.blur !== null && m.sharp) {
       this.cameraBlur = { sigma: result.blur, width: m.sharp.width };
     }

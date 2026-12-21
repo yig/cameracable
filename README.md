@@ -28,6 +28,10 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the technical design.
    place them) or press **Tap corners** and tap the four corners.
 4. Press **Present** (or F) for full screen. Double-click or press Esc to exit.
 
+On phones and tablets the app starts light, to stay fast and within their
+memory: a 1080p picture and every enhancement off. Turn on the ones you want
+under **Image**, or pick 4K under **Resolution**.
+
 **Read text** recognizes the text on the straightened screen (English, with
 Tesseract.js running on the device) and shows it ready to copy. The first use
 downloads about 3 MB from this site; nothing leaves the device.

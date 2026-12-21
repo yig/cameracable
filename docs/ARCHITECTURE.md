@@ -45,8 +45,8 @@ flowchart LR
 
 ### 1. Capture (`src/capture/`)
 
-Opens the camera with `getUserMedia`, preferring the rear camera at the
-highest resolution available. Where the browser supports it
+Opens the camera with `getUserMedia`, preferring the rear camera, at 4K where
+available (the **Resolution** menu asks for less). Where the browser supports it
 (`MediaStreamTrack.getCapabilities()`), it locks focus, exposure and white
 balance, because auto-exposure tends to blow out a bright screen. iOS Safari
 exposes few of these controls, so later stages must cope without them.
@@ -269,6 +269,14 @@ effect is seen first. Turned-off steps are named in the info line and come
 back when ticked again. Opening the app with `?profile` shows the GPU time
 of each pass (timer queries, or with `?profile=finish` wall-clock time with
 a one-pixel read after each pass, for GPUs whose timers read zero).
+
+**Memory and phones.** With every step on, a 4K frame needs hundreds of
+megabytes of textures (the two half-float denoising buffers alone are
+130 MB), and iOS reloads pages that use too much. So steps that are off
+release their textures (`Renderer.releaseUnused`), and phones and tablets
+(`src/platform/device.ts`: touch is the main input) start at 1080p with
+Enhance and all its steps off. Turning on any step, or finishing a
+calibration, turns Enhance on.
 
 ### 6. UI (`src/ui/`, `src/app/`)
 

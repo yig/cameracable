@@ -3,11 +3,11 @@
  * Kept free of browser globals so they can be unit-tested.
  */
 
-/** Ask for the highest resolution the camera offers, rear camera first. */
-export function buildConstraints(deviceId?: string): MediaStreamConstraints {
+/** Ask for a 16:9 picture near `width` pixels wide (4K by default), rear camera first. */
+export function buildConstraints(deviceId?: string, width = 3840): MediaStreamConstraints {
   const video: MediaTrackConstraints = {
-    width: { ideal: 3840 },
-    height: { ideal: 2160 },
+    width: { ideal: width },
+    height: { ideal: Math.round((width * 9) / 16) },
     frameRate: { ideal: 30 },
   };
   if (deviceId) {

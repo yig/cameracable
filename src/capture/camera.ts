@@ -30,6 +30,8 @@ export class CameraError extends Error {
 /** Owns one camera stream at a time and the video element showing it. */
 export class Camera {
   private stream: MediaStream | null = null;
+  /** Picture width to ask the camera for, pixels (used by the next `start`). */
+  idealWidth = 3840;
 
   constructor(readonly video: HTMLVideoElement) {
     video.muted = true;
@@ -46,7 +48,9 @@ export class Camera {
     this.stop();
     const wanted = deviceId ?? localStorage.getItem(DEVICE_KEY) ?? undefined;
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia(buildConstraints(wanted));
+      this.stream = await navigator.mediaDevices.getUserMedia(
+        buildConstraints(wanted, this.idealWidth),
+      );
     } catch (err) {
       // A remembered camera may have been unplugged: fall back to any camera.
       if (

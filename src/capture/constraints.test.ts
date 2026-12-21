@@ -14,6 +14,12 @@ describe('buildConstraints', () => {
     expect(video.width).toEqual({ ideal: 3840 });
   });
 
+  it('asks for a smaller picture when told to', () => {
+    const video = buildConstraints(undefined, 1920).video as MediaTrackConstraints;
+    expect(video.width).toEqual({ ideal: 1920 });
+    expect(video.height).toEqual({ ideal: 1080 });
+  });
+
   it('uses the exact device when one is chosen', () => {
     const video = buildConstraints('abc').video as MediaTrackConstraints;
     expect(video.deviceId).toEqual({ exact: 'abc' });

@@ -42,6 +42,17 @@
             <span class="sr-only">Camera</span>
             <select id="camera-select"></select>
           </label>
+          <label
+            class="control"
+            title="Camera picture size: smaller is faster and uses less memory"
+          >
+            <span>Resolution</span>
+            <select id="resolution">
+              <option value="3840" selected>4K</option>
+              <option value="1920">1080p</option>
+              <option value="1280">720p</option>
+            </select>
+          </label>
           <label class="control" hidden title="Stop the camera readjusting as the slide changes">
             <input id="lock-auto" type="checkbox" />
             <span>Lock exposure &amp; focus</span>
@@ -264,6 +275,12 @@
         </dd>
         <dt>Camera menu</dt>
         <dd>Appears when more than one camera is connected.</dd>
+        <dt>Resolution</dt>
+        <dd>
+          The picture size asked of the camera. Smaller is faster and uses less memory; larger shows
+          finer detail. Phones and tablets start at 1080p. If the page is slow or reloads by itself,
+          choose a smaller one.
+        </dd>
         <dt>Lock exposure &amp; focus</dt>
         <dd>
           Stops the camera readjusting every time the slide changes. Only shown if the camera allows
@@ -309,7 +326,10 @@
 
     <div id="help-image" class="help-pop" popover>
       <h3>Image clean-up</h3>
-      <p>All of these change only what is shown, not the camera.</p>
+      <p>
+        All of these change only what is shown, not the camera. They take graphics power, so on
+        phones and tablets they start turned off. Turning any of them on also turns on Enhance.
+      </p>
       <dl>
         <dt>Enhance</dt>
         <dd>
@@ -327,6 +347,13 @@
           When the projector shows the image larger than the camera captured it, a small neural
           network running on this device adds the detail that plain enlarging would blur. It takes
           over from Sharpen while it is active.
+        </dd>
+        <dt>Keep up with the camera</dt>
+        <dd>
+          Watches whether this device draws every picture the camera delivers. If it falls behind
+          for a few seconds, it turns off one clean-up step at a time, slowest first:
+          Super-resolution, Reduce moiré, Denoise, then Sharpen. The line under the camera view says
+          what was turned off. Untick this to keep every step on, even if the picture stutters.
         </dd>
         <dt>Sharp text</dt>
         <dd>

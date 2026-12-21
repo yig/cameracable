@@ -65,6 +65,11 @@ export class RenderTarget {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
+  /** Free the storage while the target is not in use; `resize` brings it back. */
+  release(): void {
+    if (this.width > 1 || this.height > 1) this.resize(1, 1);
+  }
+
   dispose(): void {
     this.gl.deleteTexture(this.texture);
     this.gl.deleteFramebuffer(this.framebuffer);

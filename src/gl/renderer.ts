@@ -260,7 +260,27 @@ export class Renderer {
       this.superResolved = false;
     }
     this.lastOutput = output;
+    this.releaseUnused();
     return this.presentLast();
+  }
+
+  /**
+   * Free the image memory of the steps this frame did not use. At 4K they
+   * hold hundreds of megabytes, and phones kill pages that use too much.
+   */
+  private releaseUnused(): void {
+    const e = this.enhancement;
+    if (!e.enabled || !e.denoise) {
+      this.historyValid = false;
+      for (const t of this.history) t.release();
+    }
+    if (!e.enabled || e.descreen <= 0) {
+      this.chromaA.release();
+      this.chromaB.release();
+    }
+    if (!e.enabled) this.corrected.release();
+    if (!e.enabled || this.superResolved) this.sharpened.release();
+    if (!this.superResolved) this.sr?.release();
   }
 
   /**

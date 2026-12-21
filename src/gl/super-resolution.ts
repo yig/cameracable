@@ -67,6 +67,11 @@ export class SuperResolution {
     return this.output;
   }
 
+  /** Free the image memory while super-resolution is not in use. */
+  release(): void {
+    for (const t of [...this.features, this.output]) t.release();
+  }
+
   dispose(): void {
     for (const p of [this.first, this.conv, this.compose]) p.dispose();
     for (const t of [...this.features, this.output]) t.dispose();
