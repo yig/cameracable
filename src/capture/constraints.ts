@@ -84,6 +84,21 @@ export function autoModeConstraints(
   return out;
 }
 
+/**
+ * Whether exposure and white balance are really held, from the track's
+ * settings after locking. `advanced` constraints are best effort: applying
+ * them can succeed without changing anything, and many cameras (iPhones
+ * among them) lack some of the modes. A white balance the camera does not
+ * report at all is given the benefit of the doubt; exposure is not.
+ */
+export function exposureHeld(settings: Partial<Record<ModeKey, string>>): boolean {
+  const held = (m: string | undefined) => m === 'manual' || m === 'single-shot' || m === 'none';
+  return (
+    held(settings.exposureMode) &&
+    (settings.whiteBalanceMode === undefined || held(settings.whiteBalanceMode))
+  );
+}
+
 export function canLockAuto(caps: ExtendedCapabilities): boolean {
   return Object.keys(autoModeConstraints(caps, true)).length > 0;
 }

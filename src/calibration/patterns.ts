@@ -84,20 +84,28 @@ export function patchRect(i: number): { x0: number; y0: number; x1: number; y1: 
   return { x0: col / 4, y0: row / 2, x1: (col + 1) / 4, y1: (row + 1) / 2 };
 }
 
-/** Squares for the blur measurement: 4 × 3 grid, side as a fraction of height. */
-export const SQUARE_SIDE = 0.18;
 export const SQUARE_ANGLE = (5 * Math.PI) / 180;
-export function squareCenters(): [number, number][] {
-  const out: [number, number][] = [];
-  for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) out.push([(c + 0.5) / 4, (r + 0.5) / 3]);
-  return out;
+
+/**
+ * Squares for the blur measurement, on a screen of `aspect`: their centres
+ * and their side as a fraction of the screen's height. 4 × 3 of them, or
+ * 3 × 4 on an upright screen, a little over half the grid spacing wide so
+ * there is white between them at any shape.
+ */
+export function squareGrid(aspect: number): { side: number; centers: [number, number][] } {
+  const [cols, rows] = aspect >= 1 ? [4, 3] : [3, 4];
+  const centers: [number, number][] = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) centers.push([(c + 0.5) / cols, (r + 0.5) / rows]);
+  }
+  return { side: 0.54 * Math.min(1 / rows, aspect / cols), centers };
 }
 
 /** The squares phase for a screen of the given aspect (width / height). */
 function squares(aspect: number): Rect[] {
-  const h = SQUARE_SIDE;
-  const w = SQUARE_SIDE / aspect;
-  return squareCenters().map(([cx, cy]) => ({
+  const { side: h, centers } = squareGrid(aspect);
+  const w = h / aspect;
+  return centers.map(([cx, cy]) => ({
     x0: cx - w / 2,
     y0: cy - h / 2,
     x1: cx + w / 2,

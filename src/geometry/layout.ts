@@ -20,15 +20,16 @@ export function fitRect(
 
 /**
  * Output resolution for a straightened screen: keep roughly the detail the
- * camera captured (the quad's height in camera pixels), at the given aspect,
- * clamped to `maxSize` on either side.
+ * camera captured along either side (the quad's sides in camera pixels; a
+ * tilted camera foreshortens one of them), at the given aspect, clamped to
+ * `maxSize` on either side.
  */
 export function outputSize(
-  quadHeightPx: number,
+  quadPx: { width: number; height: number },
   aspect: number,
   maxSize: number,
 ): { width: number; height: number } {
-  let height = Math.max(1, Math.round(quadHeightPx));
+  let height = Math.max(1, Math.round(Math.max(quadPx.height, quadPx.width / aspect)));
   let width = Math.round(height * aspect);
   const scale = Math.min(1, maxSize / Math.max(width, height));
   width = Math.max(1, Math.round(width * scale));

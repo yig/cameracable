@@ -4,6 +4,7 @@ import {
   canLockAuto,
   describeCameraError,
   errorName,
+  exposureHeld,
   type ExtendedCapabilities,
 } from './constraints';
 
@@ -32,6 +33,10 @@ export class Camera {
   private stream: MediaStream | null = null;
   /** Picture width to ask the camera for, pixels (used by the next `start`). */
   idealWidth = 3840;
+  /** Called when the camera stops by itself (unplugged, taken by a call…). */
+  onEnded: () => void = () => undefined;
+  /** Counts starts and stops, so a stream that arrives too late is dropped. */
+  private generation = 0;
 
   constructor(readonly video: HTMLVideoElement) {
     video.muted = true;
@@ -43,15 +48,19 @@ export class Camera {
     return this.stream?.getVideoTracks()[0] ?? null;
   }
 
-  /** Start the camera; uses the remembered device unless one is given. */
-  async start(deviceId?: string): Promise<TrackInfo> {
+  /**
+   * Start the camera; uses the remembered device unless one is given.
+   * Returns null if a newer start or a stop overtook this one.
+   */
+  async start(deviceId?: string): Promise<TrackInfo | null> {
     this.stop();
+    const generation = this.generation;
+    let stream: MediaStream;
     const wanted = deviceId ?? localStorage.getItem(DEVICE_KEY) ?? undefined;
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia(
-        buildConstraints(wanted, this.idealWidth),
-      );
+      stream = await navigator.mediaDevices.getUserMedia(buildConstraints(wanted, this.idealWidth));
     } catch (err) {
+      if (generation !== this.generation) return null;
       // A remembered camera may have been unplugged: fall back to any camera.
       if (
         wanted &&
@@ -63,16 +72,25 @@ export class Camera {
       }
       throw new CameraError(describeCameraError(err));
     }
+    if (generation !== this.generation) {
+      stream.getTracks().forEach((t) => t.stop());
+      return null;
+    }
+    this.stream = stream;
+    this.track?.addEventListener('ended', () => {
+      if (this.stream === stream) this.onEnded();
+    });
     const id = this.track?.getSettings().deviceId;
     if (id) localStorage.setItem(DEVICE_KEY, id);
 
     this.video.srcObject = this.stream;
     await this.video.play().catch(() => undefined);
     await waitForDimensions(this.video);
-    return this.info();
+    return generation === this.generation ? this.info() : null;
   }
 
   stop(): void {
+    this.generation++;
     this.stream?.getTracks().forEach((t) => t.stop());
     this.stream = null;
     this.video.srcObject = null;
@@ -103,7 +121,16 @@ export class Camera {
     };
   }
 
-  /** Freeze (or release) auto focus, exposure and white balance. */
+  /** Whether exposure and white balance are held right now (see `exposureHeld`). */
+  get exposureHeld(): boolean {
+    return exposureHeld((this.track?.getSettings() ?? {}) as Record<string, string>);
+  }
+
+  /**
+   * Freeze (or release) auto focus, exposure and white balance, those the
+   * camera has modes for. True if anything was applied; whether exposure is
+   * among them is `exposureHeld`.
+   */
   async setAutoLocked(lock: boolean): Promise<boolean> {
     const track = this.track;
     if (!track) return false;

@@ -25,7 +25,7 @@ uniform float uField[6];
 uniform bool uMapped;
 uniform sampler2D uWhiteMap;
 uniform sampler2D uBlackMap;
-uniform float uExposure;
+uniform vec3 uExposure;
 uniform bool uUseCurve;
 uniform sampler2D uCurve;
 uniform float uCurvePoints;

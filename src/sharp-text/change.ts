@@ -5,9 +5,31 @@
  */
 export type ChangeState = 'same' | 'changing' | 'settled';
 
-/** Mean absolute difference of two thumbnails' brightness, each normalized by its mean (so exposure drift doesn't count). */
-export function thumbDifference(a: ArrayLike<number>, b: ArrayLike<number>): number {
-  const n = Math.floor(Math.min(a.length, b.length) / 4);
+/** Tile difference that counts as new content. */
+export const CONTENT_CHANGE = 0.06;
+
+/** A small RGBA image of the screen (the renderer's statistics). */
+export interface Thumb {
+  width: number;
+  height: number;
+  rgba: ArrayLike<number>;
+}
+
+/** Side of the tiles compared, thumbnail pixels (about two lines of text high). */
+const TILE = 8;
+
+/**
+ * How much the content changed: the largest mean brightness difference of
+ * any `TILE`-sized tile, each thumbnail normalized by its mean (so exposure
+ * drift doesn't count). By tile, because replacing one line of a slide
+ * hardly moves the average of the whole image. Tiles overlap by half so a
+ * change is not split between two.
+ */
+export function thumbDifference(ta: Thumb, tb: Thumb): number {
+  if (ta.width !== tb.width || ta.height !== tb.height) return 1;
+  const { rgba: a, width, height } = ta;
+  const b = tb.rgba;
+  const n = width * height;
   if (n === 0) return 1;
   const la = new Float32Array(n),
     lb = new Float32Array(n);
@@ -21,23 +43,37 @@ export function thumbDifference(a: ArrayLike<number>, b: ArrayLike<number>): num
   }
   ma = ma / n || 1;
   mb = mb / n || 1;
-  let d = 0;
-  for (let i = 0; i < n; i++) d += Math.abs(la[i]! / ma - lb[i]! / mb);
-  return d / n;
+  let worst = 0;
+  const step = TILE / 2;
+  for (let y0 = 0; y0 === 0 || y0 + TILE <= height + step - 1; y0 += step) {
+    for (let x0 = 0; x0 === 0 || x0 + TILE <= width + step - 1; x0 += step) {
+      let d = 0;
+      let count = 0;
+      for (let y = y0; y < Math.min(height, y0 + TILE); y++) {
+        for (let x = x0; x < Math.min(width, x0 + TILE); x++) {
+          const i = y * width + x;
+          d += Math.abs(la[i]! / ma - lb[i]! / mb);
+          count++;
+        }
+      }
+      if (count > 0) worst = Math.max(worst, d / count);
+    }
+  }
+  return worst;
 }
 
 export class ChangeWatcher {
-  private reference: ArrayLike<number> | null = null;
-  private previous: ArrayLike<number> | null = null;
+  private reference: Thumb | null = null;
+  private previous: Thumb | null = null;
   private moving = false;
 
   constructor(
     /** Difference that counts as changed content. */
-    private readonly threshold = 0.04,
+    private readonly threshold = CONTENT_CHANGE,
   ) {}
 
   /** Start watching from this thumbnail (the one the sharp text was made from). */
-  reset(thumb: ArrayLike<number>): void {
+  reset(thumb: Thumb): void {
     this.reference = thumb;
     this.previous = thumb;
     this.moving = false;
@@ -48,7 +84,7 @@ export class ChangeWatcher {
    * moving; 'settled' once, when it differs but held still for a frame;
    * 'same' otherwise.
    */
-  update(thumb: ArrayLike<number>): ChangeState {
+  update(thumb: Thumb): ChangeState {
     if (!this.reference || !this.previous) {
       this.reset(thumb);
       return 'same';

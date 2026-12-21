@@ -117,6 +117,11 @@ export class Tracker {
     this.pending = [];
   }
 
+  /** Forget sightings elsewhere that have not yet added up to a move. */
+  forgetMoves(): void {
+    this.pending = [];
+  }
+
   /** Replace the corners with a more accurate estimate, keeping the state. */
   refine(quad: Quad): void {
     this.current = quad;

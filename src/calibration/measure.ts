@@ -9,12 +9,11 @@ import {
   COLOR_PATCHES,
   RAMP_LEVELS,
   SQUARE_ANGLE,
-  SQUARE_SIDE,
   WINDOWS,
   colorAt,
   patchRect,
   phases,
-  squareCenters,
+  squareGrid,
   windowAt,
 } from './patterns';
 
@@ -275,7 +274,12 @@ export function fitCurve(patches: [number, number, number][]): Float32Array {
     const ys: number[] = [];
     for (const [x, y] of pts) {
       const px = xs.length ? xs[xs.length - 1]! : -Infinity;
-      if (x <= px + 1e-3) continue;
+      if (x <= px + 1e-3) {
+        // The same reading for a brighter patch: the camera clipped. The
+        // reading then stands for the brightest of them.
+        if (xs.length > 1) ys[ys.length - 1] = Math.max(ys[ys.length - 1]!, y);
+        continue;
+      }
       xs.push(x);
       ys.push(Math.max(y, ys.length ? ys[ys.length - 1]! : 0));
     }
@@ -343,9 +347,10 @@ export function fitMatrix(
  * null if too few edges fit.
  */
 export function measureBlur(gray: Float32Array, width: number, height: number): number | null {
-  const half = (SQUARE_SIDE * height) / 2;
+  const { side, centers } = squareGrid(width / height);
+  const half = (side * height) / 2;
   const sigmas: number[] = [];
-  for (const [cu, cv] of squareCenters()) {
+  for (const [cu, cv] of centers) {
     const cx = cu * width;
     const cy = cv * height;
     for (let k = 0; k < 4; k++) {

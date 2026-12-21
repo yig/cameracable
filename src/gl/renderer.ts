@@ -6,6 +6,7 @@ import { FLAT_FIELD, type FieldCoeffs } from '../quality/flatfield';
 import type { CalibrationMaps, Stats } from '../quality/enhancer';
 import { Pass, type Viewport } from './pass';
 import { Profiler } from './profiler';
+import areaSource from './shaders/area.frag.glsl?raw';
 import chromaSource from './shaders/chroma.frag.glsl?raw';
 import sharpenSource from './shaders/sharpen.frag.glsl?raw';
 import { SuperResolution } from './super-resolution';
@@ -24,6 +25,10 @@ export type OverlayDrawer = (ctx: CanvasRenderingContext2D, width: number, heigh
 const MAX_OUTPUT = 3840;
 /** Width of the downsampled copy read back for image statistics. */
 export const STATS_WIDTH = 128;
+/** Width of the small view of the whole camera frame read back with them. */
+const CAMERA_VIEW_WIDTH = 64;
+/** The straightened image is never made narrower than this for a small canvas. */
+const MIN_OUTPUT_WIDTH = 480;
 
 export interface Frame {
   video: HTMLVideoElement;
@@ -72,6 +77,14 @@ export class Renderer {
   private readonly sr: SuperResolution | null;
   /** The last enhanced image presented (for readOutput). */
   private lastOutput: RenderTarget | null = null;
+  /**
+   * Work at the resolution the camera captured even if the canvas is
+   * smaller: for reading text and measuring blur. Otherwise the image is
+   * made only as large as it is shown.
+   */
+  fullDetail = false;
+  /** Frames in a row rendered at full detail (denoising needs a few). */
+  detailFrames = 0;
   /** Whether the last frame was super-resolved. */
   superResolved = false;
   private readonly chromaA: RenderTarget;
@@ -84,7 +97,10 @@ export class Renderer {
   /** Average, min and max statistics images stacked, read back in one go. */
   private readonly stats: RenderTarget;
   private readonly statsReader: AsyncReader;
-  private statsSize = { width: 0, height: 0 };
+  private statsSize = { width: 0, height: 0, cameraWidth: 0, cameraHeight: 0 };
+  private readonly area: Pass;
+  /** Colour-corrected copy for `readPlain`. */
+  private readonly plain: RenderTarget;
   private readonly extremes: Pass;
   private readonly warp: Pass;
   private readonly color: Pass;
@@ -128,11 +144,10 @@ export class Renderer {
     if (!gl) throw new Error('WebGL2 is not available.');
     this.gl = gl;
     this.video = new VideoTexture(gl);
-    this.warped = new RenderTarget(gl, true);
+    this.warped = new RenderTarget(gl);
     this.corrected = new RenderTarget(gl);
-    // Last enhancement pass (sharpening, or a plain copy): mipmapped for the
-    // downscaling present pass.
-    this.sharpened = new RenderTarget(gl, true);
+    this.plain = new RenderTarget(gl);
+    this.sharpened = new RenderTarget(gl);
     this.sharpen = new Pass(gl, sharpenSource, 'sharpen');
     this.sr = SuperResolution.supported(gl) ? new SuperResolution(gl) : null;
     this.chromaA = new RenderTarget(gl);
@@ -141,7 +156,7 @@ export class Renderer {
     this.temporal = new Pass(gl, temporalSource, 'temporal');
     // Half floats keep the running average from banding in 8 bits.
     const float = gl.getExtension('EXT_color_buffer_float') !== null;
-    this.history = [new RenderTarget(gl, false, float), new RenderTarget(gl, false, float)];
+    this.history = [new RenderTarget(gl, float), new RenderTarget(gl, float)];
     this.stats = new RenderTarget(gl);
     this.statsReader = new AsyncReader(gl);
     this.mapTextures = {
@@ -149,6 +164,7 @@ export class Renderer {
       black: createTexture(gl),
       curve: createTexture(gl),
     };
+    this.area = new Pass(gl, areaSource, 'area');
     this.extremes = new Pass(gl, extremesSource, 'extremes');
     this.warp = new Pass(gl, warpSource, 'warp');
     this.color = new Pass(gl, colorSource, 'color');
@@ -177,7 +193,15 @@ export class Renderer {
 
     const quadPx = toPixels(quad, this.video.width, this.video.height);
     this.aspect = frame.aspect ?? roughAspect(quadPx);
-    const size = outputSize(averageSides(quadPx).height, this.aspect, this.maxOutput);
+    this.resizeCanvas();
+    const shown = fitRect(this.gl.drawingBufferWidth, this.gl.drawingBufferHeight, this.aspect);
+    // More pixels than are shown would only cost time and memory. (`size` is
+    // what the camera captured, or what is shown if that is less.)
+    const largest = this.fullDetail
+      ? this.maxOutput
+      : Math.min(this.maxOutput, Math.max(MIN_OUTPUT_WIDTH, shown.width, shown.height));
+    const size = outputSize(averageSides(quadPx), this.aspect, largest);
+    this.detailFrames = this.fullDetail ? this.detailFrames + 1 : 0;
     this.warped.resize(size.width, size.height);
 
     this.warp.run(this.warped, (p) => {
@@ -185,7 +209,6 @@ export class Renderer {
       p.vec2('uSourceSize', this.video.width, this.video.height);
       p.mat3('uHomography', homography);
     });
-    this.warped.updateMipmaps();
 
     let output = this.warped;
     const e = this.enhancement;
@@ -218,34 +241,16 @@ export class Renderer {
         colorInput = this.chromaB;
       }
       this.corrected.resize(size.width, size.height);
-      const maps = e.calibration;
-      if (maps) this.uploadMaps(maps);
-      this.color.run(this.corrected, (p) => {
-        p.texture('uImage', colorInput.texture);
-        p.vec3('uGains', ...e.color.gains);
-        p.float('uBlack', e.color.black);
-        p.float('uWhite', e.color.white);
-        p.floats('uField', e.field);
-        p.int('uMapped', maps ? 1 : 0);
-        if (maps) {
-          p.texture('uWhiteMap', this.mapTextures.white);
-          p.texture('uBlackMap', this.mapTextures.black);
-          p.texture('uCurve', this.mapTextures.curve);
-          p.float('uExposure', maps.exposure);
-          p.int('uUseCurve', maps.curve ? 1 : 0);
-          p.float('uCurvePoints', maps.curve ? maps.curve.length / 3 : 2);
-          p.mat3('uMatrix', maps.matrix);
-        }
-      });
+      this.correctColor(colorInput, this.corrected);
       // Shown larger than it was captured: super-resolve instead of
       // sharpening (the model sharpens too; doing both overshoots).
-      this.resizeCanvas();
-      const shown = fitRect(this.gl.drawingBufferWidth, this.gl.drawingBufferHeight, this.aspect);
       const upscale = shown.width / size.width;
       this.superResolved =
         e.superResolve && this.sr !== null && upscale > 1.25 && 2 * size.width <= this.maxOutput;
       if (this.superResolved) {
         output = this.sr!.run(this.corrected);
+      } else if (e.sharpen <= 0) {
+        output = this.corrected;
       } else {
         this.sharpened.resize(size.width, size.height);
         this.sharpen.run(this.sharpened, (p) => {
@@ -253,7 +258,6 @@ export class Renderer {
           p.vec2('uTexel', 1 / size.width, 1 / size.height);
           p.float('uAmount', e.sharpen);
         });
-        this.sharpened.updateMipmaps();
         output = this.sharpened;
       }
     } else {
@@ -262,6 +266,30 @@ export class Renderer {
     this.lastOutput = output;
     this.releaseUnused();
     return this.presentLast();
+  }
+
+  /** Run the colour pass (estimated or calibrated correction). */
+  private correctColor(input: RenderTarget, target: RenderTarget): void {
+    const e = this.enhancement;
+    const maps = e.calibration;
+    if (maps) this.uploadMaps(maps);
+    this.color.run(target, (p) => {
+      p.texture('uImage', input.texture);
+      p.vec3('uGains', ...e.color.gains);
+      p.float('uBlack', e.color.black);
+      p.float('uWhite', e.color.white);
+      p.floats('uField', e.field);
+      p.int('uMapped', maps ? 1 : 0);
+      if (maps) {
+        p.texture('uWhiteMap', this.mapTextures.white);
+        p.texture('uBlackMap', this.mapTextures.black);
+        p.texture('uCurve', this.mapTextures.curve);
+        p.vec3('uExposure', ...maps.exposure);
+        p.int('uUseCurve', maps.curve ? 1 : 0);
+        p.float('uCurvePoints', maps.curve ? maps.curve.length / 3 : 2);
+        p.mat3('uMatrix', maps.matrix);
+      }
+    });
   }
 
   /**
@@ -279,7 +307,7 @@ export class Renderer {
       this.chromaB.release();
     }
     if (!e.enabled) this.corrected.release();
-    if (!e.enabled || this.superResolved) this.sharpened.release();
+    if (this.lastOutput !== this.sharpened) this.sharpened.release();
     if (!this.superResolved) this.sr?.release();
   }
 
@@ -297,6 +325,8 @@ export class Renderer {
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
     const rect = fitRect(gl.drawingBufferWidth, gl.drawingBufferHeight, this.aspect);
+    // Shown smaller than it is: average pixels rather than skip them.
+    output.useMipmaps(output.width > 1.05 * rect.width);
     this.present.run(null, (p) => p.texture('uImage', output.texture), rect);
     if (this.overlay) this.drawOverlay(this.overlay, rect);
     return true;
@@ -359,7 +389,8 @@ export class Renderer {
    * RGBA bytes with row 0 at the top: `rgba` averages each block of pixels,
    * `min` and `max` keep its darkest and brightest pixel (whole colours, so
    * thin text and highlights survive), and `max` has alpha 255 where the
-   * block has a clipped channel.
+   * block has a clipped channel. `camera` is a small view of the whole
+   * camera frame, for following exposure in the screen's surroundings.
    *
    * `requestStats` queues them after `render` without stalling, and
    * `takeStats` returns them once the GPU is done (null until then).
@@ -369,7 +400,13 @@ export class Renderer {
     if (this.warped.width === 0 || this.statsReader.pending) return false;
     const width = Math.min(STATS_WIDTH, this.warped.width);
     const height = Math.max(1, Math.round((width * this.warped.height) / this.warped.width));
-    this.stats.resize(width, 3 * height);
+    const cameraWidth = Math.min(CAMERA_VIEW_WIDTH, width);
+    const cameraHeight = Math.max(
+      1,
+      Math.round((cameraWidth * this.video.height) / this.video.width),
+    );
+    this.stats.resize(width, 3 * height + cameraHeight);
+    this.warped.useMipmaps(true);
     const rows = (i: number) => ({ x: 0, y: i * height, width, height });
     this.copy.run(this.stats, (p) => p.texture('uImage', this.warped.texture), rows(0));
     for (const [i, max] of [
@@ -386,17 +423,32 @@ export class Renderer {
         rows(i),
       );
     }
+    this.area.run(
+      this.stats,
+      (p) => {
+        p.texture('uImage', this.video.texture);
+        p.vec2('uBlock', 1 / cameraWidth, 1 / cameraHeight);
+      },
+      { x: 0, y: 3 * height, width: cameraWidth, height: cameraHeight },
+    );
     this.statsReader.start(this.stats);
-    this.statsSize = { width, height };
+    this.statsSize = { width, height, cameraWidth, cameraHeight };
     return true;
   }
 
   takeStats(wait = false): Stats | null {
     const bytes = this.statsReader.poll(wait);
     if (!bytes) return null;
-    const { width, height } = this.statsSize;
+    const { width, height, cameraWidth, cameraHeight } = this.statsSize;
     const n = width * height * 4;
+    // The camera view is narrower than the target: gather its rows.
+    const camera = new Uint8Array(cameraWidth * cameraHeight * 4);
+    for (let y = 0; y < cameraHeight; y++) {
+      const from = 3 * n + y * width * 4;
+      camera.set(bytes.subarray(from, from + cameraWidth * 4), y * cameraWidth * 4);
+    }
     return {
+      camera: { width: cameraWidth, height: cameraHeight, rgba: camera },
       width,
       height,
       rgba: bytes.subarray(0, n),
@@ -419,6 +471,31 @@ export class Renderer {
     const target = this.lastOutput;
     if (!target || target.width === 0) return null;
     return { width: target.width, height: target.height, rgba: target.read() };
+  }
+
+  /**
+   * The straightened image of the last frame without the clean-up steps:
+   * `corrected` in colour like the output, or just as the camera saw it.
+   * Its blur is the camera's own, whatever the settings. Stalls the GPU.
+   */
+  readPlain(corrected: boolean): { width: number; height: number; rgba: Uint8Array } | null {
+    if (this.warped.width === 0) return null;
+    let from = this.warped;
+    if (corrected && this.enhancement.enabled) {
+      this.plain.resize(this.warped.width, this.warped.height);
+      this.correctColor(this.warped, this.plain);
+      from = this.plain;
+    }
+    const out = { width: from.width, height: from.height, rgba: from.read() };
+    this.plain.release();
+    return out;
+  }
+
+  /** Show this image instead of the last output (after a lost context, while paused). */
+  setOutput(image: { width: number; height: number; rgba: Uint8Array }, aspect: number): void {
+    this.sharpened.write(image.width, image.height, image.rgba);
+    this.lastOutput = this.sharpened;
+    this.aspect = aspect;
   }
 
   /** Match the canvas's backing store to its displayed size. */
@@ -466,6 +543,7 @@ export class Renderer {
       this.sharpen,
       this.copy,
       this.extremes,
+      this.area,
       this.present,
       this.overlayPass,
     ]) {
@@ -478,6 +556,7 @@ export class Renderer {
       this.chromaB,
       this.corrected,
       this.sharpened,
+      this.plain,
       this.stats,
     ]) {
       t.dispose();

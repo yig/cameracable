@@ -237,12 +237,13 @@
         </div>
         <figcaption>
           <span>Camera <span id="detect-status" class="status"></span></span>
+          <span id="detect-announce" class="sr-only" role="status"></span>
           <span id="info" class="info"></span>
         </figcaption>
       </figure>
       <figure class="view">
         <div id="output-frame" class="frame">
-          <canvas id="output"></canvas>
+          <canvas id="output" role="img" aria-label="The straightened screen"></canvas>
           <p id="present-hint" class="present-hint" hidden></p>
         </div>
         <figcaption>
@@ -284,7 +285,8 @@
         <dt>Lock exposure &amp; focus</dt>
         <dd>
           Stops the camera readjusting every time the slide changes. Only shown if the camera allows
-          it.
+          it. If it cannot (most phones), a calibration follows the exposure in the desk or wall
+          around the screen, so leave some of it in view.
         </dd>
         <dt>Brightness</dt>
         <dd>Turn it down if white areas of the screen look washed out.</dd>
@@ -376,7 +378,8 @@
         <dt>Pause <kbd>P</kbd> <kbd>Space</kbd></dt>
         <dd>
           Freezes the output on the current image, for example while you switch windows on the
-          shared screen. Press again to go live.
+          shared screen. Press again to go live. A calibration is kept, but one still measuring is
+          cancelled.
         </dd>
         <dt>Projector window</dt>
         <dd>

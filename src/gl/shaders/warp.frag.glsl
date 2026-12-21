@@ -53,7 +53,7 @@ void main() {
   // Footprint of this output pixel in camera pixels. Where the warp shrinks
   // the image (the near side of a tilted screen), a single sample would
   // alias and add moiré of our own, so average n×n samples spread over the
-  // footprint instead (n ≤ 3).
+  // footprint instead (n ≤ 4).
   vec2 src = uv * uSourceSize;
   vec2 dx = dFdx(src);
   vec2 dy = dFdy(src);
@@ -62,11 +62,11 @@ void main() {
     outColor = vec4(sampleBicubic(uSource, uv, uSourceSize).rgb, 1.0);
     return;
   }
-  int n = footprint < 2.0 ? 2 : 3;
+  int n = footprint < 2.0 ? 2 : footprint < 3.0 ? 3 : 4;
   vec3 sum = vec3(0.0);
-  for (int j = 0; j < 3; j++) {
+  for (int j = 0; j < 4; j++) {
     if (j >= n) break;
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 4; i++) {
       if (i >= n) break;
       vec2 o = (vec2(i, j) + 0.5) / float(n) - 0.5;
       sum += texture(uSource, (src + o.x * dx + o.y * dy) / uSourceSize).rgb;

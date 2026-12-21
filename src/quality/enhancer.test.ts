@@ -64,7 +64,7 @@ describe('Enhancer.setCalibration', () => {
     for (let i = 0; i < 5; i++) e.update({ width: W, height: H, rgba: darkSlide });
     for (let i = 0; i < 5; i++) e.update(even(0.8));
     expect(e.maps).toBe(before);
-    expect(e.maps!.exposure).toBe(1);
+    expect(e.maps!.exposure).toEqual([1, 1, 1]);
   });
 
   it('follows exposure through the brightest content when unlocked', () => {
@@ -72,8 +72,35 @@ describe('Enhancer.setCalibration', () => {
     e.setCalibration(calibration(0.5), false);
     // The camera brightened: white now reads 0.75 (1.5×).
     for (let i = 0; i < 30; i++) e.update(even(0.75));
-    expect(e.maps!.exposure).toBeGreaterThan(1.4);
-    expect(e.maps!.exposure).toBeLessThan(1.6);
+    for (const x of e.maps!.exposure) expect(x).toBeCloseTo(1.5, 1);
+  });
+
+  it('does not take a dark or grey slide for a darker camera', () => {
+    const e = new Enhancer();
+    e.setCalibration(calibration(0.5), false);
+    // Black with haze (0.02), and mid grey: both possible at exposure 1.
+    for (let i = 0; i < 30; i++) e.update(even(0.02));
+    for (const x of e.maps!.exposure) expect(x).toBeCloseTo(1, 1);
+    for (let i = 0; i < 30; i++) e.update(even(0.2));
+    for (const x of e.maps!.exposure) expect(x).toBeCloseTo(1, 1);
+  });
+
+  it('sees a darker camera when black gets darker than its black', () => {
+    const e = new Enhancer();
+    e.setCalibration(calibration(0.5), false);
+    for (let i = 0; i < 30; i++) e.update(even(0.01));
+    for (const x of e.maps!.exposure) expect(x).toBeCloseTo(0.5, 1);
+  });
+
+  it('sets the calibration aside and takes it up again', () => {
+    const e = new Enhancer();
+    e.setCalibration(calibration(0.5), true);
+    e.suspend(true);
+    expect(e.calibrated).toBe(true);
+    expect(e.activeMaps).toBeNull();
+    e.update({ width: W, height: H, rgba: darkSlide });
+    e.suspend(false);
+    expect(e.activeMaps).toBe(e.maps);
   });
 
   it('forgets the calibration on reset', () => {

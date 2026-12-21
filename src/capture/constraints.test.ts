@@ -4,6 +4,7 @@ import {
   buildConstraints,
   canLockAuto,
   describeCameraError,
+  exposureHeld,
 } from './constraints';
 
 describe('buildConstraints', () => {
@@ -24,6 +25,16 @@ describe('buildConstraints', () => {
     const video = buildConstraints('abc').video as MediaTrackConstraints;
     expect(video.deviceId).toEqual({ exact: 'abc' });
     expect(video.facingMode).toBeUndefined();
+  });
+});
+
+describe('exposureHeld', () => {
+  it('needs exposure itself to be held, not just focus or white balance', () => {
+    expect(exposureHeld({ whiteBalanceMode: 'manual' })).toBe(false);
+    expect(exposureHeld({ exposureMode: 'continuous', whiteBalanceMode: 'manual' })).toBe(false);
+    expect(exposureHeld({ exposureMode: 'manual', whiteBalanceMode: 'continuous' })).toBe(false);
+    expect(exposureHeld({ exposureMode: 'manual' })).toBe(true);
+    expect(exposureHeld({ exposureMode: 'single-shot', whiteBalanceMode: 'manual' })).toBe(true);
   });
 });
 

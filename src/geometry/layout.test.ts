@@ -13,10 +13,19 @@ describe('fitRect', () => {
 
 describe('outputSize', () => {
   it('keeps the captured height at the requested aspect', () => {
-    expect(outputSize(900, 16 / 9, 4096)).toEqual({ width: 1600, height: 900 });
+    const quad = { width: 1500, height: 900 };
+    expect(outputSize(quad, 16 / 9, 4096)).toEqual({ width: 1600, height: 900 });
+  });
+
+  it('keeps the captured width when the height is foreshortened', () => {
+    const quad = { width: 1600, height: 640 };
+    expect(outputSize(quad, 16 / 9, 4096)).toEqual({ width: 1600, height: 900 });
   });
 
   it('clamps to the maximum size', () => {
-    expect(outputSize(3000, 2, 4096)).toEqual({ width: 4096, height: 2048 });
+    expect(outputSize({ width: 6000, height: 3000 }, 2, 4096)).toEqual({
+      width: 4096,
+      height: 2048,
+    });
   });
 });

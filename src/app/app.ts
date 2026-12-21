@@ -2,26 +2,36 @@ import { Camera, type TrackInfo } from '../capture/camera';
 import { UNIT_SQUARE, type Quad } from '../geometry/homography';
 import { COMMON_RATIOS, estimateAspect, snapAspect } from '../geometry/aspect';
 import { parseQuad, toPixels } from '../geometry/quad';
-import { Calibration, brightestMean, isWhitePhase } from '../detect/calibration';
-import { buildCalibration, classify, templates } from '../calibration/measure';
-import { CYCLE_S, PHASE_COUNT } from '../calibration/patterns';
-import { luma, rgbaToLinear, type RgbImage } from '../quality/color';
+import {
+  CalibrationSession,
+  type CalibrationOutcome,
+  type SharpImage,
+} from '../calibration/session';
 import { DetectorClient, grabFrame } from '../detect/client';
 import { DETECT_WIDTH_PX } from '../detect/constants';
 import { rgbaToGray } from '../detect/image';
 import type { DetectResponse } from '../detect/protocol';
-import { Renderer } from '../gl/renderer';
+import { Renderer, type Frame, type OverlayDrawer } from '../gl/renderer';
 import type { Stats } from '../quality/enhancer';
 import { TextReader } from '../ocr/reader';
 import { drawSharpText } from '../sharp-text/fonts';
-import { ChangeWatcher, thumbDifference } from '../sharp-text/change';
+import { CONTENT_CHANGE, ChangeWatcher, thumbDifference } from '../sharp-text/change';
 import { linesFromOcr, type StyledLine } from '../sharp-text/layout';
 import { styleLines } from '../sharp-text/sharp-text';
 import { MATCH_BLURS, blursAround } from '../sharp-text/match';
-import { Tracker } from '../track/tracker';
+import { Tracker, meanCornerDistance } from '../track/tracker';
 import { isHandheld } from '../platform/device';
 import { KeepAwake } from '../platform/wake-lock';
 import { Enhancer } from '../quality/enhancer';
+import {
+  CrashMark,
+  browserStore,
+  defaultSettings,
+  lighter,
+  loadSettings,
+  saveSettings,
+  type Settings,
+} from './settings';
 import { SpeedGovernor } from './speed';
 import type { Profiler } from '../gl/profiler';
 import { CornerEditor } from '../ui/corner-editor';
@@ -57,6 +67,7 @@ export class App {
   private trackText = '';
   private readonly autoDetect = byId<HTMLInputElement>('auto-detect');
   private readonly detectStatus = byId<HTMLSpanElement>('detect-status');
+  private readonly detectAnnounce = byId<HTMLSpanElement>('detect-announce');
   private readonly candidatesLayer = byId<SVGGElement & HTMLElement>('candidates');
   private readonly tapButton = byId<HTMLButtonElement>('tap-corners');
   private readonly editor: CornerEditor;
@@ -66,42 +77,14 @@ export class App {
   private readonly readTextButton = byId<HTMLButtonElement>('read-text');
   private readonly textPanel = byId<HTMLDialogElement>('text-panel');
   private readonly textOutput = byId<HTMLTextAreaElement>('text-output');
-  private readonly textReader = new TextReader();
-  /** Set while looking for the calibration page on the shared screen. */
-  private calibrating: {
-    calibration: Calibration;
-    canvas: HTMLCanvasElement;
-    lastFrame: number;
-    /** Whether this calibration locked the camera (released if it fails). */
-    lockedByUs: boolean;
-    /** Whether exposure and white balance stay fixed (locked). */
-    locked: boolean;
-    /**
-     * Once found: corners (detection pixels), the white phase's brightness,
-     * and what is left to do: refine the corners on a white frame, lock the
-     * camera, then measure every pattern of the cycle.
-     */
-    found: {
-      quad: Quad;
-      bright: number;
-      stage: 'refine' | 'refining' | 'lock' | 'measure';
-      since: number;
-    } | null;
-    /** While measuring: camera images of each phase, sorted by `classify`. */
-    measuring: {
-      /** Expected luma of each phase at the statistics' size. */
-      tpl: Float32Array[];
-      width: number;
-      height: number;
-      samples: RgbImage[][];
-      /** Phase of the previous statistics image (null: none or unclear). */
-      last: number | null;
-      /** A full-size image of the squares phase, for the blur. */
-      sharp: { gray: Float32Array; width: number; height: number } | null;
-      start: number;
-    } | null;
-  } | null = null;
-  /** Camera blur from the last calibration, σ in pixels of an output `width` wide. */
+  private readonly textReader = new TextReader(isHandheld() ? 15_000 : 60_000);
+  /** The calibration under way, if any. */
+  private session: CalibrationSession | null = null;
+  private readonly sessionCanvas = document.createElement('canvas');
+  private lastSessionFrame = 0;
+  /** Where the screen was when it was calibrated. */
+  private calibratedQuad: Quad | null = null;
+  /** Camera blur from the last calibration, σ in pixels of a plain image `width` wide. */
   private cameraBlur: { sigma: number; width: number } | null = null;
   private readonly tracker = new Tracker();
   private readonly lockButton = byId<HTMLButtonElement>('lock-corners');
@@ -123,9 +106,16 @@ export class App {
   /** Notices slide changes, to drop sharp text and redo it on the new content. */
   private readonly contentWatcher = new ChangeWatcher(CONTENT_CHANGE);
   private sharpTextBusy = false;
-  private lastContentCheck = 0;
+  /** Sharp text should be made from the next good full-detail frame. */
+  private sharpTextWanted = false;
+  /** The sharp text shown, kept here so a new renderer can show it too. */
+  private overlay: OverlayDrawer | null = null;
+  /** Callers of `fullDetail` waiting for a full-detail frame. */
+  private detailWaiters: (() => void)[] = [];
+  private readonly crashMark = new CrashMark(browserStore());
   private readonly enhancer = new Enhancer();
   private lastStats = 0;
+  private lastContentCheck = 0;
   private readonly aspectSelect = byId<HTMLSelectElement>('aspect-select');
   /** Measured width / height of the screen (before snapping). */
   private measuredAspect = 16 / 9;
@@ -135,6 +125,8 @@ export class App {
   private readonly pauseButton = byId<HTMLButtonElement>('pause');
   /** Frozen: the output keeps showing its last image. */
   private paused = false;
+  /** The frozen image, in case the graphics are lost while paused. */
+  private frozen: { width: number; height: number; rgba: Uint8Array; aspect: number } | null = null;
   /** Set while waiting for the browser to give back a lost WebGL context. */
   private contextTimer = 0;
   private hintTimer = 0;
@@ -172,7 +164,7 @@ export class App {
     this.lockButton.addEventListener('click', () => this.toggleLock());
     this.calibrateButton.addEventListener('click', () => this.toggleCalibration());
     this.readTextButton.addEventListener('click', () => void this.readText());
-    if (isHandheld()) this.startLight();
+    this.restoreSettings();
     this.resolution.addEventListener('change', () => {
       if (this.camera.track) void this.startCamera(this.cameraSelect.value || undefined);
     });
@@ -197,13 +189,53 @@ export class App {
     ]) {
       toggle.addEventListener('change', () => {
         this.speed.reset();
-        if (toggle.checked) this.shed = this.shed.filter((s) => s !== this.stepName(toggle));
+        const name = this.stepName(toggle);
+        if (toggle.checked) this.shed = this.shed.filter((s) => s !== name);
       });
     }
     this.sharpTextToggle.addEventListener('change', () => {
-      if (this.sharpTextToggle.checked) void this.makeSharpText();
-      else this.renderer?.setOverlay(null);
+      const on = this.sharpTextToggle.checked;
+      if (on && !this.stopLoop) {
+        this.setMessage('Start the camera first.', 'error');
+        this.sharpTextToggle.checked = false;
+        return;
+      }
+      this.sharpTextWanted = on;
+      if (!on) this.setOverlay(null);
+      // (While paused there are no new frames to wait for.)
+      else if (this.paused && this.renderer && !this.sharpTextBusy) {
+        void this.makeSharpText(this.renderer);
+      }
     });
+    for (const control of [
+      this.enhanceToggle,
+      this.superResToggle,
+      this.sharpenToggle,
+      this.moireToggle,
+      this.denoiseToggle,
+      this.keepUpToggle,
+      this.resolution,
+    ]) {
+      control.addEventListener('change', () => saveSettings(browserStore(), this.settings()));
+    }
+    this.camera.onEnded = () => {
+      this.crashMark.stop();
+      this.session?.cancel();
+      this.setMessage(
+        'The camera stopped: it was unplugged, or another app took it. Press Restart camera.',
+        'error',
+      );
+    };
+    document.addEventListener('visibilitychange', () => {
+      // Frames missed in the background do not mean the page is too slow,
+      // and a page discarded there did not crash.
+      this.speed.reset();
+      if (document.hidden) this.crashMark.stop();
+    });
+    window.addEventListener('pagehide', () => this.crashMark.stop());
+    window.setInterval(() => {
+      if (this.stopLoop && !document.hidden) this.crashMark.beat(Date.now());
+    }, 5000);
     byId('close-text').addEventListener('click', () => this.textPanel.close());
     byId('copy-text').addEventListener('click', () => {
       void navigator.clipboard?.writeText(this.textOutput.value).catch(() => undefined);
@@ -247,7 +279,10 @@ export class App {
       this.setMessage('The graphics were reset. Restarting…');
       window.clearTimeout(this.contextTimer);
       this.contextTimer = window.setTimeout(() => {
-        this.setMessage('The browser did not give the graphics back. Reload the page to continue.');
+        this.setMessage(
+          'The browser did not give the graphics back. Reload the page to continue.',
+          'error',
+        );
       }, 5000);
     });
     this.outputCanvas.addEventListener('webglcontextrestored', () => this.onContextRestored());
@@ -261,6 +296,10 @@ export class App {
       this.setQuad(UNIT_SQUARE);
     }
     this.autoDetect.addEventListener('change', () => {
+      if (this.session) {
+        this.session.cancel();
+        this.setMessage('Calibration cancelled: automatic detection was switched.');
+      }
       if (this.autoDetect.checked) {
         this.manual = false;
         this.tracker.reset();
@@ -275,46 +314,109 @@ export class App {
     window.clearTimeout(this.contextTimer);
     this.renderer = null;
     this.profiler = null;
-    this.enhancer.reset();
-    if (this.camera.track?.readyState !== 'live') {
-      this.setMessage('');
-      return;
-    }
+    this.setMessage('');
+    if (this.camera.track?.readyState !== 'live') return;
+    // The calibration and the text overlay are kept in ordinary memory, so
+    // the new renderer can use them; only what was on the GPU is lost.
     this.startRendering();
-    if (this.renderer) this.setMessage('');
-    // The overlay lived on the old context.
-    if (this.sharpTextToggle.checked) void this.makeSharpText();
+    const renderer = this.renderer as Renderer | null;
+    if (!renderer) return;
+    renderer.setOverlay(this.overlay);
+    // While paused, show the frozen image again, never a live one: the
+    // presenter may be hiding something.
+    if (this.paused && this.frozen) {
+      renderer.setOutput(this.frozen, this.frozen.aspect);
+      renderer.presentLast();
+    }
+    if (this.sharpTextBusy) this.sharpTextWanted = true;
+  }
+
+  /** Let those waiting for a full-detail frame go on with what there is. */
+  private flushDetailWaiters(): void {
+    for (const done of this.detailWaiters.splice(0)) done();
   }
 
   /** Freeze the output on its current image, or go live again. */
   private togglePause(): void {
+    if (this.session) {
+      this.session.cancel();
+      this.setMessage('Calibration cancelled: it needs live pictures. Press Calibrate to retry.');
+    }
     this.paused = !this.paused;
+    const renderer = this.renderer;
+    if (this.paused && renderer && this.stopLoop && !renderer.isContextLost) {
+      // Freeze at full detail: the frozen image may be shown larger later.
+      renderer.fullDetail = true;
+      renderer.render(this.frame());
+      const image = renderer.readOutput();
+      this.frozen = image && { ...image, aspect: renderer.aspect };
+    } else {
+      this.frozen = null;
+    }
+    this.flushDetailWaiters();
     this.pauseButton.textContent = this.paused ? 'Resume' : 'Pause';
     this.pauseButton.setAttribute('aria-pressed', String(this.paused));
     this.pauseButton.classList.toggle('primary', this.paused);
     // Paused frames are not rendered: do not count them as falling behind.
     this.speed.reset();
+    // Sightings from before the pause say nothing about where the screen is now.
+    this.tracker.forgetMoves();
     this.showInfo();
+  }
+
+  private frame(): Frame {
+    return { video: this.camera.video, quad: this.quad, aspect: this.outputAspect() };
+  }
+
+  private settings(): Settings {
+    return {
+      enhance: this.enhanceToggle.checked,
+      moire: this.moireToggle.checked,
+      denoise: this.denoiseToggle.checked,
+      sharpen: this.sharpenToggle.checked,
+      superRes: this.superResToggle.checked,
+      keepUp: this.keepUpToggle.checked,
+      resolution: this.resolution.value,
+    };
+  }
+
+  /** Last visit's choices, or something lighter if they crashed the page. */
+  private restoreSettings(): void {
+    let s = loadSettings(browserStore(), defaultSettings(isHandheld()));
+    const less = this.crashMark.crashed(Date.now()) ? lighter(s) : null;
+    if (less) {
+      s = less;
+      saveSettings(browserStore(), s);
+      this.setMessage(
+        'The page was reloaded while running, probably because this device ran out of memory. ' +
+          'It now starts with less: check Image and Resolution.',
+      );
+    }
+    this.enhanceToggle.checked = s.enhance;
+    this.moireToggle.checked = s.moire;
+    this.denoiseToggle.checked = s.denoise;
+    this.sharpenToggle.checked = s.sharpen;
+    this.superResToggle.checked = s.superRes;
+    this.keepUpToggle.checked = s.keepUp;
+    this.resolution.value = s.resolution;
   }
 
   /** Shortcuts: F full screen, P/Space pause, L lock, D detection overlay, Esc cancel tapping. */
   private onKey(e: KeyboardEvent): void {
     const t = e.target;
-    if (
-      t instanceof HTMLInputElement ||
-      t instanceof HTMLSelectElement ||
-      t instanceof HTMLTextAreaElement
-    ) {
-      return;
+    if (this.textPanel.open || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key !== 'Escape') {
+      // Leave typing to text fields and menus, and Space to what it presses.
+      if (t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement) return;
+      const presses = t instanceof HTMLButtonElement || t instanceof HTMLInputElement;
+      if (e.key === ' ' && presses) return;
     }
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
     switch (e.key.toLowerCase()) {
       case 'f':
         void this.togglePresent();
         break;
       case 'p':
       case ' ':
-        if (e.key === ' ' && t instanceof HTMLButtonElement) return; // Space presses buttons
         e.preventDefault();
         this.togglePause();
         break;
@@ -340,6 +442,7 @@ export class App {
     this.editor.setQuad(quad);
     this.outline.setAttribute('points', quad.map(([x, y]) => `${x},${y}`).join(' '));
     this.updateAspect();
+    this.checkCalibration();
   }
 
   /** Re-estimate the screen's shape from the corners (perspective-correct). */
@@ -372,26 +475,15 @@ export class App {
     return m < 1 ? 1 / ratio : ratio;
   }
 
-  /** Phones and tablets: a smaller picture and no enhancements, until asked. */
-  private startLight(): void {
-    this.resolution.value = '1920';
-    for (const toggle of [
-      this.enhanceToggle,
-      this.superResToggle,
-      this.sharpenToggle,
-      this.moireToggle,
-      this.denoiseToggle,
-    ]) {
-      toggle.checked = false;
-    }
-  }
-
   async startCamera(deviceId?: string): Promise<void> {
     this.setMessage('');
     this.startButton.disabled = true;
+    // Another camera, or the same one readjusting: measure again.
+    this.dropCalibration();
     try {
       this.camera.idealWidth = Number(this.resolution.value);
       const info = await this.camera.start(deviceId);
+      if (!info) return; // a newer start took over
       this.startButton.textContent = 'Restart camera';
       await this.populateCameras();
       this.lockAuto.checked = false;
@@ -401,7 +493,9 @@ export class App {
       byId('camera-hint').hidden = true;
       void this.keepAwake.enable();
     } catch (err) {
-      this.setMessage(err instanceof Error ? err.message : String(err));
+      this.crashMark.stop();
+      this.stopRendering();
+      this.setMessage(err instanceof Error ? err.message : String(err), 'error');
     } finally {
       this.startButton.disabled = false;
     }
@@ -412,9 +506,10 @@ export class App {
     try {
       this.renderer ??= new Renderer(this.outputCanvas);
     } catch (err) {
-      this.setMessage(err instanceof Error ? err.message : String(err));
+      this.setMessage(err instanceof Error ? err.message : String(err), 'error');
       return;
     }
+    this.crashMark.beat(Date.now());
     const renderer = this.renderer;
     const profile = new URLSearchParams(location.search).get('profile');
     if (profile !== null && !this.profiler) {
@@ -422,7 +517,7 @@ export class App {
       this.profileText = ` · profiling with ${this.profiler.method}`;
     }
     let lastAspect = 0;
-    this.stopLoop = runFrameLoop(this.camera.video, (presented) => {
+    const onFrame = (presented?: number) => {
       if (this.paused) {
         // Do no work but keep the frozen image on screen (it must be redrawn
         // if the canvas is resized, e.g. on entering full screen).
@@ -437,10 +532,13 @@ export class App {
         this.detector.intervalMs = this.tracker.state === 'locked' ? 1000 : 200;
         this.detector.maybeDetect(this.camera.video, this.tracker.quad);
       }
-      if (this.calibrating) this.calibrationStep();
+      if (this.session) this.feedSession(this.session);
       if (renderer.isContextLost) return;
       renderer.canvasSize = this.projector.pixelSize;
-      const frame = { video: this.camera.video, quad: this.quad, aspect: this.outputAspect() };
+      renderer.fullDetail =
+        this.sharpTextToggle.checked ||
+        this.detailWaiters.length > 0 ||
+        this.session?.measuring === true;
       renderer.enhancement = {
         enabled: this.enhanceToggle.checked,
         denoise: this.denoiseToggle.checked,
@@ -449,11 +547,14 @@ export class App {
         superResolve: this.superResToggle.checked,
         color: this.enhancer.color,
         field: this.enhancer.field,
-        calibration: this.enhancer.maps,
+        calibration: this.enhancer.activeMaps,
       };
-      if (!renderer.render(frame)) return;
+      if (!renderer.render(this.frame())) return;
       this.updateStats(renderer);
-      this.watchContent(renderer);
+      if (renderer.detailFrames >= DETAIL_FRAMES) {
+        this.flushDetailWaiters();
+        if (this.sharpTextWanted && !this.sharpTextBusy) void this.makeSharpText(renderer);
+      }
       // With a projector window the canvas has the projector's shape.
       const size = renderer.canvasSize;
       const shown = size ? size.width / size.height : renderer.aspect;
@@ -470,18 +571,34 @@ export class App {
           this.profileText = ` · ${this.profiler.report()}`;
         }
       }
-      if (this.speed.frame(now, presented) && this.keepUpToggle.checked) this.shedStep();
+      // Reading text and calibrating slow things down for a while; that is
+      // no reason to give up an enhancement.
+      if (this.session || this.sharpTextBusy || this.detailWaiters.length > 0) this.speed.reset();
+      else if (this.speed.frame(now, presented) && this.keepUpToggle.checked) this.shedStep();
       this.showInfo();
+    };
+    this.stopLoop = runFrameLoop(this.camera.video, onFrame, (err) => {
+      this.setMessage(
+        `Drawing the picture keeps failing (${err instanceof Error ? err.message : String(err)}). Try a smaller Resolution, or reload the page.`,
+        'error',
+      );
     });
   }
 
   /** The user dragged a handle or tapped corners: stop auto-detection. */
   private onManualEdit(quad: Quad): void {
+    if (this.session) {
+      this.session.cancel();
+      this.setMessage('Calibration cancelled: the corners were moved by hand.');
+    }
     this.manual = true;
     this.autoDetect.checked = false;
     this.tracker.set(quad);
+    this.refined = null;
     this.quad = quad;
     this.outline.setAttribute('points', quad.map(([x, y]) => `${x},${y}`).join(' '));
+    this.updateAspect();
+    this.checkCalibration();
     this.updateDetectStatus();
   }
 
@@ -503,19 +620,12 @@ export class App {
         return poly;
       }),
     );
-    if (!this.autoDetect.checked) return;
-    // The calibration patterns are half black: keep the corners fitted on
-    // the white phase until they are measured.
-    const stage = this.calibrating?.found?.stage;
-    if (stage === 'lock' || stage === 'measure') return;
+    // A result from just before pausing, or while a calibration holds the
+    // corners (its half-black patterns mislead the detector).
+    if (!this.autoDetect.checked || this.paused || this.session?.holdsCorners) return;
     const wasLocked = this.tracker.isLocked();
     const quad = this.tracker.update(r.quad, r.confidence, performance.now() / 1000);
-    if (quad && quad !== this.quad) {
-      // Locked corners only move when the camera or screen moved: a colour
-      // calibration no longer applies.
-      if (wasLocked && this.enhancer.calibrated && !this.calibrating) this.enhancer.reset();
-      this.setQuad(quad);
-    }
+    if (quad && quad !== this.quad) this.setQuad(quad);
     if (!wasLocked && this.tracker.isLocked()) {
       this.refined = null;
       void this.refineCorners();
@@ -537,12 +647,15 @@ export class App {
         this.showPresentHint(
           Presenter.standalone
             ? 'Double-tap to come back.'
-            : 'This browser can’t go full screen. For no browser bars, add CameraCable to the Home Screen (Share → Add to Home Screen) and open it from there. Double-tap to come back.',
+            : Presenter.canFullscreen
+              ? 'The browser refused full screen, so the output fills the window. Double-tap or press Esc to come back.'
+              : 'This browser can’t go full screen. For no browser bars, add CameraCable to the Home Screen (Share → Add to Home Screen) and open it from there. Double-tap to come back.',
         );
       }
     } catch (err) {
       this.setMessage(
         `Could not go full screen: ${err instanceof Error ? err.message : String(err)}`,
+        'error',
       );
     }
   }
@@ -568,7 +681,7 @@ export class App {
     const index = this.displaySelect.value === '' ? undefined : Number(this.displaySelect.value);
     const bounds = index === undefined ? undefined : this.presenter.screenBounds(index);
     if (!this.projector.open(bounds)) {
-      this.setMessage('The projector window was blocked. Allow pop-ups for this site.');
+      this.setMessage('The projector window was blocked. Allow pop-ups for this site.', 'error');
     }
   }
 
@@ -616,117 +729,116 @@ export class App {
   }
 
   /**
-   * Look for the shared screen showing the calibration page (calibrate.html),
-   * which cycles through white and patterns (src/calibration/patterns.ts):
-   * the region that changes is the screen, whatever else in view is bright.
-   * Then lock the camera and measure the patterns (issues #28 to #32).
+   * Calibrate with the page `calibrate.html` on the shared screen, which
+   * cycles through white and patterns (src/calibration/patterns.ts): the
+   * region that changes is the screen, whatever else in view is bright.
+   * `CalibrationSession` runs the stages; this connects it to the page.
    */
   private toggleCalibration(): void {
-    if (this.calibrating) {
-      this.endCalibration('');
+    if (this.session) {
+      this.session.cancel();
+      this.setMessage('');
       return;
     }
     if (!this.stopLoop) {
-      this.setMessage('Start the camera first.');
+      this.setMessage('Start the camera first.', 'error');
       return;
     }
     if (this.paused) this.togglePause(); // calibration needs live frames
-    this.calibrating = {
-      calibration: new Calibration(),
-      canvas: document.createElement('canvas'),
-      lastFrame: 0,
-      lockedByUs: false,
-      locked: false,
-      found: null,
-      measuring: null,
-    };
+    this.session = new CalibrationSession({
+      setCorners: (quad) => {
+        this.manual = false;
+        this.autoDetect.checked = true;
+        this.refined = null;
+        this.dropCalibration(false);
+        this.tracker.set(quad);
+        this.setQuad(quad);
+        this.updateDetectStatus();
+      },
+      refineCorners: () => this.refineCorners(),
+      corners: () => this.quad,
+      lockCamera: () => this.lockForCalibration(),
+      releaseCamera: () => {
+        this.lockAuto.checked = false;
+        void this.camera.setAutoLocked(false);
+      },
+      readSharp: () => plainGray(this.renderer),
+      report: (text) => this.setMessage(text),
+      finish: (outcome) => this.onCalibrated(outcome),
+    });
     this.calibrateButton.textContent = 'Cancel calibration';
     const url = new URL('calibrate.html', location.href).href;
     this.setMessage(`On the screen you are sharing, open ${url} and press Start.`);
   }
 
-  private endCalibration(message: string, measured = false): void {
-    const c = this.calibrating;
-    if (c?.lockedByUs && !measured) {
-      // Give the camera back its automatic exposure.
-      this.lockAuto.checked = false;
-      void this.camera.setAutoLocked(false);
-    }
-    this.calibrating = null;
-    this.calibrateButton.textContent = 'Calibrate';
-    this.setMessage(message);
-  }
-
-  /** One calibration frame, about ten times a second (from the frame loop). */
-  private calibrationStep(): void {
-    const c = this.calibrating!;
+  /** A detection-size frame for the calibration, about ten times a second. */
+  private feedSession(session: CalibrationSession): void {
     const now = performance.now();
-    if (now - c.lastFrame < 100) return;
-    c.lastFrame = now;
-    const frame = grabFrame(c.canvas, this.camera.video, DETECT_WIDTH_PX);
+    if (session.measuring || now - this.lastSessionFrame < 100) return;
+    this.lastSessionFrame = now;
+    const frame = grabFrame(this.sessionCanvas, this.camera.video, DETECT_WIDTH_PX);
     if (!frame) return;
     const gray = rgbaToGray(new Uint8Array(frame.rgba), frame.width, frame.height);
-    const f = c.found;
-    if (f) {
-      const white = isWhitePhase(gray, f.quad, f.bright);
-      // No frame looked like the white pattern for two cycles: carry on with
-      // the corners as found rather than wait for ever.
-      const giveUp = f.stage === 'refine' && now - f.since > 2 * CYCLE_S * 1000;
-      if (f.stage === 'refine' && (white || giveUp)) {
-        // Refine the corners on a frame where the screen is white.
-        f.stage = 'refining';
-        // Refining on a patterned frame would pull the edges to the patterns.
-        const refined = white ? ((this.refined = null), this.refineCorners()) : Promise.resolve();
-        void refined.finally(() => {
-          f.stage = 'lock';
-          void this.lockForCalibration(c).then(() => {
-            if (this.calibrating !== c) return;
-            f.stage = 'measure';
-            f.since = performance.now();
-            this.setMessage('Found the screen. Measuring its patterns…');
-          });
-        });
-      } else if (f.stage === 'measure' && !c.measuring) {
-        // Let a just-locked camera settle before measuring.
-        if (now - f.since > (c.lockedByUs ? 600 : 0)) {
-          c.measuring = {
-            tpl: [],
-            width: 0,
-            height: 0,
-            samples: [],
-            last: null,
-            sharp: null,
-            start: now,
-          };
-        }
-      }
-      return;
-    }
-    const step = c.calibration.add(gray, now / 1000);
-    if (step.kind === 'timeout') {
-      this.endCalibration(
+    session.addFrame(gray, now);
+  }
+
+  private onCalibrated(o: CalibrationOutcome): void {
+    this.session = null;
+    this.calibrateButton.textContent = 'Calibrate';
+    if (o.kind === 'not-found') {
+      this.setMessage(
         'No blinking screen found. Is the calibration page running and in view of the camera?',
+        'error',
       );
-    } else if (step.kind === 'found') {
-      const quad = step.quad.map(([x, y]) => [
-        x / frame.width,
-        y / frame.height,
-      ]) as unknown as Quad;
-      this.manual = false;
-      this.autoDetect.checked = true;
-      this.detector ??= new DetectorClient((r) => this.onDetection(r));
-      this.tracker.set(quad);
-      this.setQuad(quad);
-      this.updateDetectStatus();
-      c.found = {
-        quad: step.quad,
-        bright: brightestMean(c.calibration, step.quad),
-        stage: 'refine',
-        since: now,
-      };
-      this.enhancer.reset();
-      this.setMessage('Found the screen. Fitting its edges…');
+    } else if (o.kind === 'not-measured') {
+      this.setMessage(
+        'Corners locked, but the patterns could not be measured. Is the page full screen, and the whole screen in view?',
+        'error',
+      );
     }
+    if (o.kind !== 'measured') return;
+    const { result } = o;
+    this.enhancer.setCalibration(result, o.held, o.reference);
+    this.calibratedQuad = this.quad;
+    this.enhanceToggle.checked = true; // it applies the calibration
+    this.cameraBlur =
+      result.blur !== null ? { sigma: result.blur, width: o.sharpWidth } : this.cameraBlur;
+    const parts = ['brightness and colour across the screen'];
+    if (result.curve) parts.push('tone curve');
+    if (result.matrix) parts.push('colours');
+    if (result.blur !== null) parts.push(`camera blur (${result.blur.toFixed(1)} px)`);
+    let note = '';
+    if (!o.held) {
+      note = o.reference
+        ? ' This camera cannot hold its exposure, so it is followed in the surroundings of the screen: keep them in view.'
+        : ' This camera cannot hold its exposure, and too little is visible around the screen to follow it, so colours may drift. Showing more of the desk or wall around the screen helps.';
+    }
+    if (o.clipped) {
+      note +=
+        ' White was too bright for the camera: lower the shared screen’s brightness (or Brightness here) and calibrate again for better results.';
+    }
+    this.setMessage(`Calibrated: corners locked; measured ${parts.join(', ')}.${note}`);
+  }
+
+  /** Forget the calibration (and stop one under way, unless it is the caller). */
+  private dropCalibration(cancel = true): void {
+    if (cancel) this.session?.cancel();
+    this.enhancer.reset();
+    this.calibratedQuad = null;
+  }
+
+  /**
+   * After the corners moved: the calibration's maps belong to the screen,
+   * so a nudge of the camera (tapping Pause on a phone) hardly changes
+   * them. Far from where it was measured they would be wrong, so the
+   * calibration is set aside until the screen is back there.
+   */
+  private checkCalibration(): void {
+    if (!this.calibratedQuad) return;
+    const moved = meanCornerDistance(this.quad, this.calibratedQuad);
+    this.enhancer.suspend(moved > CALIBRATION_REACH);
+    // Its view of the surroundings, though, only fits the exact spot.
+    if (moved > this.tracker.options.moveThreshold) this.enhancer.dropReference();
   }
 
   /**
@@ -734,74 +846,18 @@ export class App {
    * so every pattern is seen with the same camera settings. Leaves a lock
    * the user set alone; without lock support, measures anyway.
    */
-  private async lockForCalibration(c: NonNullable<App['calibrating']>): Promise<void> {
-    if (this.lockAuto.checked) {
-      c.locked = true;
-      return;
-    }
-    if (this.lockAuto.closest('[hidden]')) return;
-    const ok = await this.camera.setAutoLocked(true);
-    if (!ok || this.calibrating !== c) {
-      if (ok) void this.camera.setAutoLocked(false);
-      return;
-    }
-    this.lockAuto.checked = true;
-    c.locked = true;
-    c.lockedByUs = true;
+  private async lockForCalibration(): Promise<{ held: boolean; taken: boolean }> {
+    if (this.lockAuto.checked) return { held: this.camera.exposureHeld, taken: false };
+    if (!this.camera.info().canLock) return { held: false, taken: false };
+    const taken = await this.camera.setAutoLocked(true);
+    this.lockAuto.checked = taken;
+    return { held: taken && this.camera.exposureHeld, taken };
   }
 
-  /** Sort one statistics image into its calibration phase. */
-  private calibrationSample(
-    c: NonNullable<App['calibrating']>,
-    renderer: Renderer,
-    stats: Stats,
-  ): void {
-    const m = c.measuring!;
-    const now = performance.now();
-    if (stats.width !== m.width || stats.height !== m.height) {
-      // (Re)start at this size.
-      m.tpl = templates(stats.width, stats.height, renderer.aspect);
-      m.width = stats.width;
-      m.height = stats.height;
-      m.samples = Array.from({ length: PHASE_COUNT }, () => []);
-      m.last = null;
-      m.start = now;
-    }
-    const img = rgbaToLinear(stats.rgba, stats.width, stats.height);
-    const phase = classify(img, m.tpl);
-    // Two in a row: the camera is not caught between two patterns.
-    if (phase !== null && phase === m.last) {
-      const list = m.samples[phase]!;
-      if (list.length < 8) list.push(img);
-      if (phase === PHASE_COUNT - 1 && !m.sharp) m.sharp = outputGray(renderer);
-    }
-    m.last = phase;
-    const complete = m.samples.every((s) => s.length >= 2) && m.sharp !== null;
-    if (complete || now - m.start > 2.5 * CYCLE_S * 1000) this.finishCalibration(c, renderer);
-  }
-
-  private finishCalibration(c: NonNullable<App['calibrating']>, renderer: Renderer): void {
-    const m = c.measuring!;
-    const result = buildCalibration(m.samples, renderer.aspect, m.sharp ?? undefined);
-    if (!result) {
-      this.endCalibration(
-        'Calibrated: corners locked. The patterns could not be measured: is the page full screen and the whole screen in view?',
-      );
-      return;
-    }
-    this.enhancer.setCalibration(result, c.locked);
-    this.enhanceToggle.checked = true; // it applies the calibration
-    if (result.blur !== null && m.sharp) {
-      this.cameraBlur = { sigma: result.blur, width: m.sharp.width };
-    }
-    const parts = ['brightness and colour across the screen'];
-    if (result.curve) parts.push('tone curve');
-    if (result.matrix) parts.push('colours');
-    if (result.blur !== null) parts.push(`camera blur (${result.blur.toFixed(1)} px)`);
-    const lock = c.locked
-      ? ''
-      : ' The camera could not be locked, so brightness changes will make it less accurate.';
-    this.endCalibration(`Calibrated: corners locked; measured ${parts.join(', ')}.${lock}`, true);
+  /** Resolves once a few frames were rendered at full detail (at once if paused). */
+  private fullDetail(): Promise<void> {
+    if (this.paused || !this.stopLoop) return Promise.resolve();
+    return new Promise((resolve) => this.detailWaiters.push(resolve));
   }
 
   /**
@@ -809,16 +865,17 @@ export class App {
    * first use) and show it, ready to copy.
    */
   private async readText(): Promise<void> {
-    const frame = this.renderer?.readOutput();
-    if (!frame) {
-      this.setMessage('Start the camera first.');
+    if (!this.stopLoop) {
+      this.setMessage('Start the camera first.', 'error');
       return;
     }
-    const canvas = toCanvas(frame);
     this.readTextButton.disabled = true;
     this.setMessage('Reading text… (the first time loads about 3 MB)');
     try {
-      const r = await this.textReader.read(canvas);
+      await this.fullDetail();
+      const frame = this.renderer?.readOutput();
+      if (!frame) throw new Error('no picture yet');
+      const r = await this.textReader.read(toCanvas(frame));
       this.textOutput.value = r.text;
       byId('text-confidence').textContent = r.text
         ? `confidence ${Math.round(r.confidence * 100)}%`
@@ -826,7 +883,10 @@ export class App {
       if (!this.textPanel.open) this.textPanel.showModal();
       this.setMessage('');
     } catch (err) {
-      this.setMessage(`Could not read text: ${err instanceof Error ? err.message : String(err)}`);
+      this.setMessage(
+        `Could not read text: ${err instanceof Error ? err.message : String(err)}`,
+        'error',
+      );
     } finally {
       this.readTextButton.disabled = false;
     }
@@ -835,76 +895,81 @@ export class App {
   /**
    * Recognize the text on the screen and redraw each legible line crisply
    * over the camera image, in the installed font that best matches it.
+   * Called by the frame loop right after a full-detail frame.
    */
-  private async makeSharpText(): Promise<void> {
-    const renderer = this.renderer;
-    const frame = renderer?.readOutput();
-    const thumb = renderer?.readStats();
-    if (!renderer || !frame || !thumb) {
-      this.setMessage('Start the camera first.');
-      this.sharpTextToggle.checked = false;
+  private async makeSharpText(renderer: Renderer): Promise<void> {
+    this.sharpTextWanted = false;
+    const frame = renderer.readOutput();
+    // Fonts are matched on the image without clean-up steps: its blur is the
+    // camera's, which calibration measured the same way.
+    const plain = renderer.readPlain(true);
+    const thumb = renderer.readStats();
+    if (!frame || !plain || !thumb) {
+      this.sharpTextWanted = true; // try the next frame
       return;
     }
-    if (this.sharpTextBusy) return;
     this.sharpTextBusy = true;
-    this.contentWatcher.reset(thumb.rgba);
+    this.contentWatcher.reset(thumb);
     this.setMessage(
       this.textReader.loaded ? 'Finding text…' : 'Finding text… (the first time loads about 3 MB)',
     );
     try {
-      const page = await this.textReader.readLayout(toCanvas(frame));
+      const canvas = toCanvas(frame);
+      const page = await this.textReader.readLayout(canvas);
       const blur = this.cameraBlur;
-      const blurs = blur ? blursAround((blur.sigma * frame.width) / blur.width) : MATCH_BLURS;
+      const blurs = blur ? blursAround((blur.sigma * plain.width) / blur.width) : MATCH_BLURS;
       const lines = await styleLines(
-        frame,
-        linesFromOcr(page, frame.width, frame.height),
+        plain,
+        linesFromOcr(page, canvas.width, canvas.height),
         undefined,
         blurs,
       );
       if (!this.sharpTextToggle.checked || this.renderer !== renderer) return;
-      // The screen changed while reading: this text is stale, read again.
-      const now = renderer.readStats();
-      if (now && thumbDifference(now.rgba, thumb.rgba) >= CONTENT_CHANGE) {
-        renderer.setOverlay(null);
-        this.sharpTextBusy = false;
-        void this.makeSharpText();
+      // The screen changed while reading: this text is stale. The content
+      // watcher has seen the change too, and asks again once it settles.
+      const now = this.paused ? thumb : renderer.readStats();
+      if (now && thumbDifference(now, thumb) >= CONTENT_CHANGE) {
+        this.setOverlay(null);
+        this.setMessage('Screen changed: sharp text off until it holds still.');
         return;
       }
-      renderer.setOverlay(lines.length ? (ctx, w, h) => drawSharpText(ctx, lines, w, h) : null);
+      this.setOverlay(lines.length ? (ctx, w, h) => drawSharpText(ctx, lines, w, h) : null);
       this.setMessage(
         lines.length
           ? `Sharp text: ${lines.length} line${lines.length > 1 ? 's' : ''} redrawn in ${fontSummary(lines)}.`
           : 'Sharp text: no clear text found.',
       );
     } catch (err) {
-      this.setMessage(`Could not read text: ${err instanceof Error ? err.message : String(err)}`);
+      this.setMessage(
+        `Could not read text: ${err instanceof Error ? err.message : String(err)}`,
+        'error',
+      );
     } finally {
       this.sharpTextBusy = false;
     }
   }
 
+  private setOverlay(overlay: OverlayDrawer | null): void {
+    this.overlay = overlay;
+    this.renderer?.setOverlay(overlay);
+  }
+
   /** With sharp text on: drop it when the content changes, redo it once it holds still. */
-  private watchContent(renderer: Renderer): void {
-    const now = performance.now();
-    if (!this.sharpTextToggle.checked || this.sharpTextBusy || now - this.lastContentCheck < 500) {
-      return;
-    }
-    this.lastContentCheck = now;
-    const thumb = renderer.readStats();
-    if (!thumb) return;
-    const state = this.contentWatcher.update(thumb.rgba);
+  private watchContent(stats: Stats): void {
+    if (!this.sharpTextToggle.checked || this.sharpTextBusy || this.sharpTextWanted) return;
+    const state = this.contentWatcher.update(stats);
     if (state === 'changing') {
-      renderer.setOverlay(null);
+      this.setOverlay(null);
       this.setMessage('Screen changed: sharp text off until it holds still.');
     } else if (state === 'settled') {
-      void this.makeSharpText();
+      this.setOverlay(null);
+      this.sharpTextWanted = true;
     }
   }
 
   private toggleLock(): void {
     if (this.tracker.state === 'locked') {
       this.tracker.unlock();
-      this.enhancer.reset();
       if (!this.autoDetect.checked) {
         this.autoDetect.checked = true;
         this.manual = false;
@@ -917,6 +982,14 @@ export class App {
 
   private updateDetectStatus(): void {
     const state = this.tracker.state;
+    // For screen readers, only the changes of state: the visible text also
+    // counts percentages, several times a second.
+    const spoken = !this.autoDetect.checked
+      ? ''
+      : { locked: 'Screen locked', tracking: 'Screen found', searching: 'Looking for a screen' }[
+          state
+        ];
+    if (this.detectAnnounce.textContent !== spoken) this.detectAnnounce.textContent = spoken;
     this.lockButton.textContent = state === 'locked' ? 'Unlock corners' : 'Lock corners';
     if (!this.autoDetect.checked) {
       this.detectStatus.textContent = this.manual ? '· corners set by hand' : '';
@@ -937,23 +1010,31 @@ export class App {
   }
 
   /**
-   * Twice a second, re-estimate the colour correction from the output. The
-   * readback is asynchronous: statistics requested now arrive a frame or
-   * two later, so the render loop never waits for the GPU.
+   * Twice a second, re-estimate the colour correction from the output and
+   * look for changed content. The readback is asynchronous: statistics
+   * requested now arrive a frame or two later, so the render loop never
+   * waits for the GPU.
    */
   private updateStats(renderer: Renderer): void {
     const stats = renderer.takeStats();
-    const c = this.calibrating;
-    if (c?.measuring) {
+    const now = performance.now();
+    if (this.session?.measuring) {
       // Measuring the calibration: every statistics image counts.
-      if (stats) this.calibrationSample(c, renderer, stats);
+      if (stats) this.session.addStats(stats, renderer.aspect, now);
       renderer.requestStats();
       return;
     }
-    if (stats && this.enhanceToggle.checked) this.enhancer.update(stats);
-    const now = performance.now();
-    if (!this.enhanceToggle.checked || now - this.lastStats < 500) return;
-    if (renderer.requestStats()) this.lastStats = now;
+    if (stats) {
+      if (this.enhanceToggle.checked) this.enhancer.update(stats);
+      // (Exposure may be followed faster than content needs watching.)
+      if (now - this.lastContentCheck >= 450) {
+        this.lastContentCheck = now;
+        this.watchContent(stats);
+      }
+    }
+    if (!this.enhanceToggle.checked && !this.sharpTextToggle.checked) return;
+    const interval = this.enhancer.following ? 150 : 500;
+    if (now - this.lastStats >= interval && renderer.requestStats()) this.lastStats = now;
   }
 
   /**
@@ -979,12 +1060,14 @@ export class App {
     if (toggle === this.superResToggle) return 'super-resolution';
     if (toggle === this.sharpenToggle) return 'sharpening';
     if (toggle === this.moireToggle) return 'moiré reduction';
-    return 'denoising';
+    if (toggle === this.denoiseToggle) return 'denoising';
+    return '';
   }
 
   private stopRendering(): void {
     this.stopLoop?.();
     this.stopLoop = null;
+    this.flushDetailWaiters();
   }
 
   private showInfo(): void {
@@ -994,8 +1077,13 @@ export class App {
     }
     const fps = this.fps.rate;
     const sr = this.renderer?.superResolved ? ' · super-resolved ×2' : '';
+    const calibrated = !this.enhancer.calibrated
+      ? ''
+      : this.enhancer.activeMaps
+        ? ' · calibrated'
+        : ' · calibration off: the screen moved';
     const shed = this.shed.length ? ` · to keep up, turned off ${this.shed.join(', ')}` : '';
-    this.info.textContent = `${this.trackText}${fps ? ` · rendering ${Math.round(fps)} fps` : ''}${sr}${shed}${this.profileText}`;
+    this.info.textContent = `${this.trackText}${fps ? ` · rendering ${Math.round(fps)} fps` : ''}${sr}${calibrated}${shed}${this.profileText}`;
   }
 
   private async populateCameras(): Promise<void> {
@@ -1014,13 +1102,15 @@ export class App {
   }
 
   private async applyLock(): Promise<void> {
-    this.enhancer.setLocked(this.lockAuto.checked);
-    const ok = await this.camera.setAutoLocked(this.lockAuto.checked);
-    if (!ok) {
+    const wanted = this.lockAuto.checked;
+    const ok = await this.camera.setAutoLocked(wanted);
+    if (!ok && wanted) {
       this.lockAuto.checked = false;
-      this.enhancer.setLocked(false);
-      this.setMessage('This camera doesn’t allow locking exposure and focus.');
+      this.setMessage('This camera doesn’t allow locking exposure and focus.', 'error');
+    } else if (wanted && !this.camera.exposureHeld) {
+      this.setMessage('This camera held what it can, but not its exposure.');
     }
+    this.enhancer.setLocked(this.lockAuto.checked && this.camera.exposureHeld);
   }
 
   private updateTrackInfo(info: TrackInfo): void {
@@ -1042,22 +1132,40 @@ export class App {
     }
   }
 
-  protected setMessage(text: string): void {
+  private setMessage(text: string, kind: 'info' | 'error' = 'info'): void {
     this.message.textContent = text;
+    this.message.classList.toggle('error', kind === 'error');
   }
 }
 
-/** Thumbnail difference that counts as new screen content (see ChangeWatcher). */
-const CONTENT_CHANGE = 0.04;
+/**
+ * How far the corners may be from where they were calibrated (mean distance,
+ * fraction of the camera frame) for the calibration to still apply.
+ */
+const CALIBRATION_REACH = 0.04;
+/** Full-detail frames to wait for before reading text: denoising needs a few. */
+const DETAIL_FRAMES = 6;
+/** Widest image given to text recognition on phones (memory). */
+const HANDHELD_OCR_WIDTH = 1600;
 
 /** RGBA pixels (row 0 at the top) on a 2D canvas, for text recognition. */
 function toCanvas(frame: { width: number; height: number; rgba: Uint8Array }): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = frame.width;
   canvas.height = frame.height;
-  const pixels = new ImageData(new Uint8ClampedArray(frame.rgba), frame.width, frame.height);
-  canvas.getContext('2d')!.putImageData(pixels, 0, 0);
-  return canvas;
+  const { buffer, byteOffset, byteLength } = frame.rgba;
+  const bytes = new Uint8ClampedArray(buffer as ArrayBuffer, byteOffset, byteLength);
+  canvas.getContext('2d')!.putImageData(new ImageData(bytes, frame.width, frame.height), 0, 0);
+  const scale = isHandheld() ? HANDHELD_OCR_WIDTH / frame.width : 1;
+  if (scale >= 1) return canvas;
+  const small = document.createElement('canvas');
+  small.width = Math.round(frame.width * scale);
+  small.height = Math.round(frame.height * scale);
+  const ctx = small.getContext('2d')!;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(canvas, 0, 0, small.width, small.height);
+  canvas.width = 0; // free its memory now rather than at the next collection
+  return small;
 }
 
 /** The fonts used, most lines first, e.g. "Georgia (bold) and Arial". */
@@ -1071,16 +1179,16 @@ function fontSummary(lines: StyledLine[]): string {
   return names.length > 2 ? `${names.slice(0, 2).join(', ')} and others` : names.join(' and ');
 }
 
-/** Linear luma of the renderer's last output, for measuring blur. */
-function outputGray(
-  renderer: Renderer,
-): { gray: Float32Array; width: number; height: number } | null {
-  const out = renderer.readOutput();
-  if (!out) return null;
-  const img = rgbaToLinear(out.rgba, out.width, out.height);
-  const gray = new Float32Array(out.width * out.height);
-  for (let p = 0; p < gray.length; p++) {
-    gray[p] = luma(img.data[3 * p]!, img.data[3 * p + 1]!, img.data[3 * p + 2]!);
+/**
+ * Brightness (sRGB-coded, like the ink masks Sharp text compares) of the
+ * plain straightened image, for measuring blur.
+ */
+function plainGray(renderer: Renderer | null): SharpImage | null {
+  const img = renderer?.readPlain(false);
+  if (!img) return null;
+  const gray = new Float32Array(img.width * img.height);
+  for (let p = 0, i = 0; p < gray.length; p++, i += 4) {
+    gray[p] = (0.2126 * img.rgba[i]! + 0.7152 * img.rgba[i + 1]! + 0.0722 * img.rgba[i + 2]!) / 255;
   }
-  return { gray, width: out.width, height: out.height };
+  return { gray, width: img.width, height: img.height };
 }

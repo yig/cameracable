@@ -30,7 +30,9 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the technical design.
 
 On phones and tablets the app starts light, to stay fast and within their
 memory: a 1080p picture and every enhancement off. Turn on the ones you want
-under **Image**, or pick 4K under **Resolution**.
+under **Image**, or pick 4K under **Resolution**. Your choices are remembered.
+If the page runs out of memory and the browser reloads it, it starts again
+with less turned on, and says so.
 
 **Read text** recognizes the text on the straightened screen (English, with
 Tesseract.js running on the device) and shows it ready to copy. The first use
@@ -50,7 +52,8 @@ press **Calibrate** and open the calibration page it names
 (`calibrate.html`) on the screen you are sharing. That page goes full screen
 and cycles through white, half-black windows, a grey ramp, colour patches and
 tilted squares. The app locks onto whatever blinks, locks the camera's
-exposure, and measures the screen's white and black at every spot, the
+exposure where it can (otherwise it follows it in the desk or wall around the
+screen, so keep some in view), and measures the screen's white and black at every spot, the
 camera's tone curve and colours, and its blur, so colours and blacks stay
 right whatever is shown next.
 
@@ -111,15 +114,16 @@ npm run dev:https
 
 Other commands:
 
-| Command           | What it does                                            |
-| ----------------- | ------------------------------------------------------- |
-| `npm run build`   | Typecheck and build to `dist/`                          |
-| `npm run preview` | Serve the production build                              |
-| `npm test`        | Run unit tests (Vitest)                                 |
-| `npm run lint`    | ESLint                                                  |
-| `npm run format`  | Prettier                                                |
-| `npm run check`   | Typecheck, lint, format check and tests (what CI runs)  |
-| `npm run eval`    | Detection benchmark on synthetic scenes and real photos |
+| Command                | What it does                                            |
+| ---------------------- | ------------------------------------------------------- |
+| `npm run build`        | Typecheck and build to `dist/`                          |
+| `npm run preview`      | Serve the production build                              |
+| `npm test`             | Run unit tests (Vitest)                                 |
+| `npm run lint`         | ESLint                                                  |
+| `npm run format`       | Prettier                                                |
+| `npm run check`        | Typecheck, lint, format check and tests (what CI runs)  |
+| `npm run test:browser` | The whole app in Chromium with a synthetic camera       |
+| `npm run eval`         | Detection benchmark on synthetic scenes and real photos |
 
 ## Browser support
 

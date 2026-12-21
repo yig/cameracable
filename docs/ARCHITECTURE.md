@@ -50,7 +50,9 @@ available (the **Resolution** menu asks for less). Where the browser supports it
 (`MediaStreamTrack.getCapabilities()`), it locks focus, exposure and white
 balance, because auto-exposure tends to blow out a bright screen. iOS Safari
 exposes few of these controls, so later stages must cope without them.
-(Issue #2.)
+Constraints applied as `advanced` are best effort, so what counts as locked
+is read back from the track's settings (`exposureHeld`). A start that is
+overtaken by a newer one stops its own stream. (Issues #2, #35, #46.)
 
 ### 2. Detection (`src/detect/`, runs in a Web Worker)
 
@@ -101,13 +103,14 @@ for tests and evaluation.
 ### Text recognition (`src/ocr/`)
 
 **Read text** reads the final enhanced output back at full resolution
-(`Renderer.readOutput`) and runs Tesseract.js (LSTM engine, compact English
+(`Renderer.readOutput`, after a few frames with `Renderer.fullDetail`) and runs Tesseract.js (LSTM engine, compact English
 model) on it in Tesseract's own worker. Tesseract.js is imported lazily, and
 its worker, WASM engine builds and model are served from the app's `ocr/`
 folder (`ocrAssetsPlugin` in `vite.config.ts` copies them from
 `node_modules`), not from a CDN. They are left out of the service worker's
-precache, since they are large and optional, and cached on first use. (Issue
-#18.)
+precache, since they are large and optional, and cached on first use. The
+recognizer is shut down after a minute unused (15 s on phones), and phones
+give it an image at most 1600 px wide. (Issues #18, #58.)
 
 ### Sharp text (`src/sharp-text/`)
 
@@ -135,7 +138,9 @@ text drawn crisply in a matching installed font:
    the camera's blur when calibration measured it). Matching blur matters:
    compared sharp, bold fonts win, because their wide strokes look like
    blurred thin ones. Regular weights are tried first, bold only for the
-   three best families, on the 12 longest lines.
+   three best families, on the 12 longest lines. Steps 2 to 5 use the image
+   without the clean-up steps (`Renderer.readPlain`), so its blur is the
+   camera's own, whatever is switched on (issue #40).
 4. `chooseFonts` gives every line the page's best font unless another is
    clearly better for it (titles); each line's size is then refined a little
    and `harmonizeSizes` snaps nearly equal sizes of one font together. Line
@@ -158,7 +163,8 @@ filled with a gradient between the background colours found at the line's
 two ends (slide backgrounds are often gradients). The work is
 split into slices of about 12 ms so the frame loop keeps running. While it
 is on, `ChangeWatcher` compares the twice-a-second thumbnails (normalized
-for exposure): a change hides the overlay, and once the content holds still
+for exposure) tile by tile, since one replaced line hardly changes the
+average of a slide: a change hides the overlay, and once the content holds still
 for a moment the text is found again. A result that arrives after the
 content changed is thrown away. (Issue #19.)
 
@@ -191,12 +197,18 @@ locked and, on a frame of the white phase, refined at full resolution; they
 then stay put until the measurement ends (half-black patterns would mislead
 the detector).
 
+`CalibrationSession` (`src/calibration/session.ts`) runs these stages, with
+their timeouts; the app gives it frames and statistics, and does what it asks
+through `CalibrationHost` (issue #57).
+
 Then the app **locks exposure, focus and white balance** where the camera
 allows it (issue #29), waits for it to settle, and reads the statistics image
 of every frame. `classify` (`src/calibration/measure.ts`) correlates each
 with the expected luma of every pattern and keeps it only if one pattern
 clearly wins two frames in a row (frames caught mid-change mix two patterns
-and fail). On a frame of the squares it also reads the full output image.
+and fail; a device too slow for two readings per pattern gets by with one).
+On a frame of the squares it also reads the plain straightened image at full
+detail.
 Once every pattern has been seen twice (or after 2.5 cycles),
 `buildCalibration` turns the per-pattern medians into:
 
@@ -215,21 +227,36 @@ Once every pattern has been seen twice (or after 2.5 cycles),
   maps and the curve, by least squares pulled towards identity and scaled
   so white stays white;
 - the **camera blur** (issue #30): every edge of every square is fitted with
-  a blurred step (error function); the median width σ, in output pixels,
+  a blurred step (error function); the median width σ, in plain image pixels,
   narrows the blur widths Sharp text tries (`blursAround`).
 
 The colour pass then works in its **calibrated mode**: per pixel and channel,
 `(camera − black) / (white − black)`, the curve, then the matrix. Nothing is
-estimated from the content any more. If the camera could not be locked, the
-exposure change is followed from the brightest content (the max image) over
-the white map, within a factor of 2. The calibration is dropped when the
-locked corners move or are unlocked. All of the measurement is pure code,
+estimated from the content any more.
+
+If the camera could not be locked, its exposure and white balance are
+followed (`Enhancer.followExposure`), best in the **surroundings of the
+screen** (issue #53, `src/calibration/reference.ts`). The statistics include a
+64 px wide view of the whole camera frame; calibration picks the spots of
+desk and wall there whose brightness, after removing the fitted exposures,
+stayed the same through all patterns (spots the screen lights up do not),
+and afterwards the median ratio at those spots is the exposure per channel.
+Without such spots, the content gives only bounds: nothing on the screen is
+brighter than its white or darker than its black there. Between the bounds
+the last value stands, so a dark slide is not taken for a dark camera.
+
+The maps belong to the screen, not to the camera frame, so the calibration
+survives a nudge of the camera (as when tapping Pause on a phone); only the
+view of the surroundings is given up then. When the corners are further than
+4% of the frame from where they were calibrated, it is set aside and colour
+is estimated until they are back. Restarting or switching the camera drops
+it. All of the measurement is pure code,
 tested against a simulated camera (vignette, cast, haze, a tone curve, extra
 saturation, exposure that changes per pattern, blur). (Issues #15, #27, #28
 to #32.)
 
 Statistics that span the whole image (white point, brightness model) change
-slowly, so twice a second the renderer draws its mipmapped warped image into a
+slowly, so twice a second the renderer mipmaps its warped image and draws it into a
 128 px wide target and reads that back (the average, min and max images
 stacked in one target, read asynchronously into a pixel buffer behind a
 fence, so the render loop never waits for the GPU); `src/quality/` turns it into
@@ -255,9 +282,16 @@ a clipped channel. The estimate works roughly like a camera:
   black.
 
 `npm run eval:real` scores colour (mean ΔE) and tone (L* histograms)
-against the real photos. Mipmaps on the warped and corrected
-images also anti-alias the preview when it is drawn smaller than the output. That is the main thing WebGPU compute would
+against the real photos. That is the main thing WebGPU compute would
 improve, along with FFT moiré filtering and ML inference.
+
+**Output size** (issues #51, #54, #55). The straightened image has the
+resolution the camera captured (of whichever side of the quad kept more
+detail), but no more pixels than are shown: the warp averages up to 4×4
+samples where it shrinks. Reading text, measuring blur and freezing the
+image set `Renderer.fullDetail` for the full size. Mipmaps are made only when
+an image is drawn smaller than it is (`RenderTarget.useMipmaps`), and passes
+that would only copy are skipped.
 
 **Frame rate** (issue #33). Rendering runs once per camera frame
 (`requestVideoFrameCallback`), which also reports how many camera frames
@@ -277,6 +311,15 @@ release their textures (`Renderer.releaseUnused`), and phones and tablets
 (`src/platform/device.ts`: touch is the main input) start at 1080p with
 Enhance and all its steps off. Turning on any step, or finishing a
 calibration, turns Enhance on.
+
+The choices are kept in `localStorage` (`src/app/settings.ts`, issue #52).
+While the camera runs, the app also leaves a time stamp there every 5 s and
+removes it when the page is hidden or closed; a fresh one at startup means
+the page was killed, and the app starts one step lighter and says why.
+
+**Errors while drawing** do not stop the frame loop: the next frame is
+requested before the current one is drawn, and repeated failures show a
+message.
 
 ### 6. UI (`src/ui/`, `src/app/`)
 
@@ -300,14 +343,16 @@ send `dblclick`), F or Esc come back.
 **Pause** (P or Space) freezes the output: the frame loop stops rendering,
 detecting and measuring, and only redraws the last image
 (`Renderer.presentLast`), which a canvas resize (entering full screen)
-would otherwise clear.
+would otherwise clear. It cancels a calibration that is still measuring.
 
 **Lost graphics.** The browser may take the WebGL context away (a GPU reset,
 memory pressure, a backgrounded tab on a phone). The app calls
 `preventDefault` on `webglcontextlost`, which asks for it back, and on
 `webglcontextrestored` builds a new `Renderer` (every texture, buffer and
-shader lived on the old context), forgets the colour estimate and Sharp
-text overlay, and resumes by itself. If the context does not come back
+shader lived on the old context) and resumes by itself. The calibration,
+colour estimate and Sharp text live in ordinary memory and carry over. While
+paused, a copy of the frozen image kept for this is shown again, never a
+live one. If the context does not come back
 within 5 s, it asks for a reload.
 
 The **projector window** (`src/ui/projector-window.ts`) is the alternative
@@ -334,9 +379,11 @@ A web app manifest and icons make the app installable. The service worker
 (`precachePlugin` in `vite.config.ts`) that fills in the list of every built
 and public file. Installing it caches the whole app; pages are fetched from
 the network first (so updates arrive) with the cache as the offline
-fallback, and hashed assets come from the cache. A new build has new file
-names, hence a new cache version, and the old cache is deleted on
-activation. The service worker is registered in production builds only.
+fallback, and hashed assets come from the cache. The cache version is a hash
+of the built file names and the contents of pages and public files. On
+activation all but the previous version are deleted (a tab still open on it
+may need its lazy chunks). The text recognition files have a cache of their
+own that new versions keep (issue #49). The service worker is registered in production builds only.
 (Issue #16.)
 
 ## Conventions
@@ -381,6 +428,7 @@ src/
   ocr/                Text recognition (Tesseract.js, loaded on demand)
   sharp-text/         Font matching and crisp re-rendering of recognized text
 public/               Manifest and icons, copied to the site root
+e2e/                  Browser tests of the whole app with a synthetic camera
 eval/                 Detection benchmark: synthetic scenes and real photos
 tools/sr/             Training the super-resolution model (Python, PyTorch)
 docs/                 Design documents

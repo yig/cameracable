@@ -16,26 +16,48 @@ export class RenderTarget {
   width = 0;
   height = 0;
 
-  /**
-   * With `mipmaps`, call `updateMipmaps()` after rendering; sampling it at a
-   * smaller size then averages pixels (anti-aliasing, cheap statistics).
-   */
+  /** Whether the mipmaps match the image (they cost time, so only on request). */
+  private mipmapped = false;
+
   constructor(
     private readonly gl: WebGL2RenderingContext,
-    readonly mipmaps = false,
     /** RGBA16F where rendering to half floats is supported, else RGBA8. */
     readonly highPrecision = false,
   ) {
     this.texture = createTexture(gl);
-    if (mipmaps) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     this.framebuffer = gl.createFramebuffer();
   }
 
-  updateMipmaps(): void {
-    if (!this.mipmaps) return;
+  /** The image was drawn over: mipmaps are out of date (called by `Pass.run`). */
+  changed(): void {
+    if (this.mipmapped) this.useMipmaps(false);
+  }
+
+  /**
+   * Sample with mipmaps or without. With them, drawing the image at a
+   * smaller size averages pixels (anti-aliasing, cheap statistics) instead
+   * of skipping them.
+   */
+  useMipmaps(on: boolean): void {
+    if (on === this.mipmapped) return;
     const gl = this.gl;
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
-    gl.generateMipmap(gl.TEXTURE_2D);
+    if (on) gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(
+      gl.TEXTURE_2D,
+      gl.TEXTURE_MIN_FILTER,
+      on ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR,
+    );
+    this.mipmapped = on;
+  }
+
+  /** Replace the image with these RGBA bytes (row 0 = top). */
+  write(width: number, height: number, rgba: Uint8Array): void {
+    const gl = this.gl;
+    this.resize(width, height);
+    this.changed();
+    gl.bindTexture(gl.TEXTURE_2D, this.texture);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
   }
 
   /** Read the pixels back (RGBA bytes, row 0 = top of the image). */
@@ -52,6 +74,7 @@ export class RenderTarget {
   resize(width: number, height: number): void {
     if (width === this.width && height === this.height) return;
     const gl = this.gl;
+    this.changed();
     this.width = width;
     this.height = height;
     gl.bindTexture(gl.TEXTURE_2D, this.texture);

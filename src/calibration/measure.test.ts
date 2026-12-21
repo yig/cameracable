@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { linearToSrgb, srgbToLinear, type RgbImage } from '../quality/color';
+import { srgbToLinear, type RgbImage } from '../quality/color';
 import {
   applyCurve,
   buildCalibration,
@@ -129,9 +129,12 @@ describe('blur', () => {
     expect(fitEdge(samples)).toBeCloseTo(1.7, 1);
   });
 
-  it('measures the blur of the squares pattern', () => {
-    const w = 640;
-    const h = 360;
+  it.each([
+    [640, 360],
+    [360, 640],
+    [300, 640],
+    [640, 480],
+  ])('measures the blur of the squares pattern on a %i×%i screen', (w, h) => {
     const sq = phases(w / h).find((p) => p.name === 'squares')!;
     // Render with 4× supersampling, then blur with σ = 2 px.
     const sharp = new Float32Array(w * h);
@@ -148,7 +151,6 @@ describe('blur', () => {
     }
     const blurred = blur(blur(sharp, w, h, 2, 1, 0), w, h, 2, 0, 1);
     expect(measureBlur(blurred, w, h)).toBeCloseTo(2, 0);
-    void linearToSrgb;
   });
 });
 

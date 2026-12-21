@@ -19,7 +19,7 @@ export class SuperResolution {
   private readonly conv: Pass;
   private readonly compose: Pass;
   private readonly features: [RenderTarget, RenderTarget];
-  /** The upscaled image, mipmapped for the present pass. */
+  /** The upscaled image. */
   readonly output: RenderTarget;
 
   /** Needs half-float render targets for the signed features. */
@@ -34,8 +34,8 @@ export class SuperResolution {
     this.first = new Pass(gl, firstSource, 'sr-first');
     this.conv = new Pass(gl, convSource, 'sr-conv');
     this.compose = new Pass(gl, composeSource, 'sr-compose');
-    this.features = [new RenderTarget(gl, false, true), new RenderTarget(gl, false, true)];
-    this.output = new RenderTarget(gl, true);
+    this.features = [new RenderTarget(gl, true), new RenderTarget(gl, true)];
+    this.output = new RenderTarget(gl);
   }
 
   /** Upscale `input` to twice its size; returns `output`. */
@@ -63,7 +63,6 @@ export class SuperResolution {
       p.texture('uImage', input.texture);
       p.texture('uResidual', residual.texture);
     });
-    this.output.updateMipmaps();
     return this.output;
   }
 

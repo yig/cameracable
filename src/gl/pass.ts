@@ -43,6 +43,7 @@ export class Pass {
   /** Bind the output, run `setUniforms`, and draw. */
   run(target: RenderTarget | null, setUniforms: (pass: Pass) => void, viewport?: Viewport): void {
     const gl = this.gl;
+    target?.changed();
     gl.bindFramebuffer(gl.FRAMEBUFFER, target?.framebuffer ?? null);
     const vp = viewport ?? {
       x: 0,
