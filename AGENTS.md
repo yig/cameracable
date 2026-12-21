@@ -23,6 +23,7 @@ npm install          # once
 npm run dev          # dev server on http://localhost:5173
 npm run dev:https    # HTTPS dev server, for testing on a phone
 npm run check        # typecheck + lint + format check + tests: run before every commit
+npm run test:browser # the whole app in Chromium with a synthetic camera (about 1.5 min)
 npm run eval         # detection benchmark: run after any change to src/detect/
 npm run eval:real    # replay the real photos through the app (needs uv; see below)
 npm run build        # production build to dist/
@@ -62,10 +63,12 @@ npm run build        # production build to dist/
 
 - Unit-test geometry, tracking and scoring logic with Vitest (`*.test.ts`
   next to the source).
-- Camera and WebGL code can't run in Vitest's environment; verify it in a
-  real browser. Playwright with Chromium can use a fake camera
-  (`--use-fake-device-for-media-stream`, `--use-file-for-fake-video-capture`)
-  for automated checks.
+- Camera and WebGL code can't run in Vitest's environment. `npm run
+test:browser` runs the app in Chromium (Playwright) with a synthetic camera
+  (`e2e/camera.js`): a tilted screen with a cast, haze and automatic
+  exposure, which tests control through `window.cam`. Run it after changing
+  `src/app/`, `src/gl/`, `src/calibration/` or `src/capture/`, and add a
+  test there for bugs that only show in the running app.
 - Detection quality is measured by `npm run eval` (see `eval/` and the
   architecture document). A detection change must keep it passing; add a
   scene for any new case you fix, and real photos to `eval/real/` when you
