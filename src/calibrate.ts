@@ -57,6 +57,7 @@ async function start(force = false): Promise<void> {
     notice.hidden = false;
     return;
   }
+  if (!canvas.hidden) return; // already playing (Start pressed twice)
   notice.hidden = true;
   intro.hidden = true;
   canvas.hidden = false;

@@ -130,19 +130,24 @@ export class Presenter {
 
   /**
    * Go full screen, on display `screenIndex` if given and supported, or
-   * else fill the window. Returns how it is shown.
+   * else (no API, or the browser refuses) fill the window. Returns how it
+   * is shown.
    */
   async present(screenIndex?: number): Promise<PresentMode> {
     const el = this.element as WebkitElement;
-    if (typeof el.requestFullscreen === 'function') {
-      const screen = screenIndex !== undefined ? this.details?.screens[screenIndex] : undefined;
-      const options = screen ? ({ screen } as FullscreenOptions) : undefined;
-      await el.requestFullscreen(options);
-      return 'fullscreen';
-    }
-    if (typeof el.webkitRequestFullscreen === 'function') {
-      await el.webkitRequestFullscreen();
-      return 'fullscreen';
+    try {
+      if (typeof el.requestFullscreen === 'function') {
+        const screen = screenIndex !== undefined ? this.details?.screens[screenIndex] : undefined;
+        const options = screen ? ({ screen } as FullscreenOptions) : undefined;
+        await el.requestFullscreen(options);
+        return 'fullscreen';
+      }
+      if (typeof el.webkitRequestFullscreen === 'function') {
+        await el.webkitRequestFullscreen();
+        return 'fullscreen';
+      }
+    } catch (err) {
+      console.warn('Full screen refused, filling the window', err);
     }
     this.inWindow = true;
     this.changed();
