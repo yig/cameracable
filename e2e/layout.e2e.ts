@@ -35,6 +35,8 @@ const outside = (page: Page) =>
 describe('layout', () => {
   it.each(Object.entries(screens))('shows both views without scrolling on %s', async (_, size) => {
     const page = await openApp(size);
+    // System fonts differ in width: leave room for a wide one.
+    await page.addStyleTag({ content: '.tool { letter-spacing: 0.03em }' });
     // The arrow to choose a camera appears once the list is known.
     await page.locator('#camera-more .icon').last().waitFor();
     expect(await outside(page)).toEqual([]);

@@ -984,7 +984,8 @@ button.help {
   }
 }
 
-@media (orientation: landscape) and (max-width: 42rem) {
+/* (Generous, since system fonts differ in width.) */
+@media (orientation: landscape) and (max-width: 54rem) {
   .bar {
     gap: 0.3rem;
     padding-right: 0.4rem;

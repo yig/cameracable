@@ -51,6 +51,22 @@ function stats(phase: number, level = 0.7): Stats {
   return { width: W, height: H, rgba };
 }
 
+/** Pattern `phase` as a plain image, with the soft edges of supersampling. */
+function sharpImage(phase: number) {
+  const [width, height] = [320, 180];
+  const gray = new Float32Array(width * height);
+  for (let p = 0; p < gray.length; p++) {
+    for (let k = 0; k < 16; k++) {
+      const u = ((p % width) + ((k % 4) + 0.5) / 4) / width;
+      const v = (Math.floor(p / width) + (Math.floor(k / 4) + 0.5) / 4) / height;
+      gray[p]! += colorAt(phases(ASPECT)[phase]!, u, v, ASPECT)[0] / 16;
+    }
+  }
+  return { gray, width, height };
+}
+const squares = sharpImage(9);
+const blank = sharpImage(0);
+
 function setup(over: Partial<CalibrationHost> = {}, end: 'found' | 'timeout' = 'found') {
   const outcomes: CalibrationOutcome[] = [];
   const host: CalibrationHost = {
@@ -59,7 +75,7 @@ function setup(over: Partial<CalibrationHost> = {}, end: 'found' | 'timeout' = '
     corners: () => box,
     lockCamera: vi.fn().mockResolvedValue({ held: true, taken: true }),
     releaseCamera: vi.fn(),
-    readSharp: () => ({ gray: new Float32Array(4), width: 2, height: 2 }),
+    readSharp: () => squares,
     report: vi.fn(),
     finish: (o) => outcomes.push(o),
     ...over,
@@ -108,7 +124,8 @@ describe('CalibrationSession', () => {
     if (o.kind !== 'measured') throw new Error(o.kind);
     expect(o.held).toBe(true);
     expect(o.clipped).toBe(false);
-    expect(o.sharpWidth).toBe(2);
+    expect(o.sharpWidth).toBe(320);
+    expect(o.result.blur).not.toBeNull();
     // The maps rely on the lock, so it stays.
     expect(host.releaseCamera).not.toHaveBeenCalled();
     expect(session.holdsCorners).toBe(false);
@@ -122,6 +139,22 @@ describe('CalibrationSession', () => {
       for (let k = 0; k < 10; k++) session.addStats(stats(k), ASPECT, (t += 750));
     }
     expect(outcomes[0]?.kind).toBe('measured');
+  });
+
+  it('reads the squares again if the picture already showed the next pattern', async () => {
+    const readSharp = vi.fn().mockReturnValueOnce(blank).mockReturnValue(squares);
+    const { session, outcomes } = setup({ readSharp });
+    await toMeasure(session);
+    let t = 2000;
+    for (let round = 0; round < 2; round++) {
+      for (let k = 0; k < 10; k++) {
+        for (let i = 0; i < 2; i++) session.addStats(stats(k), ASPECT, (t += 100));
+      }
+    }
+    expect(readSharp).toHaveBeenCalledTimes(2);
+    const o = outcomes[0]!;
+    if (o.kind !== 'measured') throw new Error(o.kind);
+    expect(o.result.blur).not.toBeNull();
   });
 
   it('reports a white screen too bright for the camera', async () => {

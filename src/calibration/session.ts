@@ -11,7 +11,13 @@ import type { GrayImage } from '../detect/image';
 import type { Quad } from '../geometry/homography';
 import { rgbaToLinear, type RgbImage } from '../quality/color';
 import type { Stats } from '../quality/enhancer';
-import { buildCalibration, classify, templates, type CalibrationResult } from './measure';
+import {
+  buildCalibration,
+  classify,
+  measureBlur,
+  templates,
+  type CalibrationResult,
+} from './measure';
 import { CYCLE_S, PHASE_COUNT } from './patterns';
 import { buildReference, type ExposureReference } from './reference';
 
@@ -66,6 +72,8 @@ export type CalibrationStage = 'search' | 'refine' | 'refining' | 'settle' | 'me
 /** Readings kept per phase, and the least each phase needs. */
 const MAX_SAMPLES = 8;
 const MIN_SAMPLES = 2;
+/** Pictures of the squares to try for the blur before doing without it. */
+const MAX_SHARP_TRIES = 6;
 /** Time for a camera to settle after locking. */
 const SETTLE_MS = 600;
 /**
@@ -93,6 +101,8 @@ export class CalibrationSession {
   private lastReading = 0;
   private clippedShare = 0;
   private sharp: SharpImage | null = null;
+  private sharpDone = false;
+  private sharpTries = 0;
 
   constructor(
     private readonly host: CalibrationHost,
@@ -154,7 +164,7 @@ export class CalibrationSession {
     this.lastReading = now;
     if (phase !== null && (phase === this.last || slow)) this.keep(phase, img, stats);
     this.last = phase;
-    const complete = this.samples.every((s) => s.length >= MIN_SAMPLES) && this.sharp !== null;
+    const complete = this.samples.every((s) => s.length >= MIN_SAMPLES) && this.sharpDone;
     if (complete || now - this.since > 2.5 * CYCLE_S * 1000) this.build(aspect);
   }
 
@@ -209,7 +219,24 @@ export class CalibrationSession {
       if (cam) this.views[phase]!.push(rgbaToLinear(cam.rgba, cam.width, cam.height));
       if (phase === 0) this.clippedShare = Math.max(this.clippedShare, clippedShare(stats.rgba));
     }
-    if (phase === PHASE_COUNT - 1) this.sharp ??= this.host.readSharp();
+    if (phase === PHASE_COUNT - 1 && !this.sharpDone) this.readSharp();
+  }
+
+  /**
+   * Statistics arrive a few frames late, so on a slow device the picture may
+   * already show the next pattern: keep one the blur can be measured on, and
+   * settle for none after a few tries.
+   */
+  private readSharp(): void {
+    const image = this.host.readSharp();
+    if (!image) return;
+    this.sharpTries++;
+    if (measureBlur(image.gray, image.width, image.height) !== null) {
+      this.sharp = image;
+      this.sharpDone = true;
+    } else if (this.sharpTries >= MAX_SHARP_TRIES) {
+      this.sharpDone = true;
+    }
   }
 
   private build(aspect: number): void {
