@@ -60,10 +60,18 @@ function precachePlugin(): Plugin {
       ].sort();
       // The HTML pages are emitted after this hook runs, so name them here.
       const urls = [...new Set(['./', 'index.html', 'calibrate.html', ...files])];
-      const version = createHash('sha256').update(urls.join('\n')).digest('hex').slice(0, 12);
+      // Hash what the files say, not just their names: pages, icons and
+      // manifests keep their names when they change.
+      const hash = createHash('sha256').update(urls.join('\n'));
+      for (const name of ['index.html', 'calibrate.html']) hash.update(readFileSync(name));
+      for (const name of readdirSync('public').sort()) hash.update(readFileSync(`public/${name}`));
+      const version = hash.digest('hex').slice(0, 12);
+      const ocr = createHash('sha256');
+      for (const file of Object.values(OCR_ASSETS)) ocr.update(readFileSync(file));
       sw.code = sw.code
         .replace('PRECACHE_MANIFEST', JSON.stringify(urls).replace(/'/g, "\\'"))
-        .replace('PRECACHE_VERSION', version);
+        .replace('PRECACHE_VERSION', version)
+        .replace('OCR_VERSION', ocr.digest('hex').slice(0, 12));
     },
   };
 }
