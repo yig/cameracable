@@ -2,7 +2,7 @@ import type { Quad } from '../geometry/homography';
 import { BlinkAccumulator } from './blink';
 import { CYCLE_S } from '../calibration/patterns';
 import { detectScreen } from './detector';
-import { sumInPolygon, type GrayImage } from './image';
+import { forEachInPolygon, sumInPolygon, type GrayImage } from './image';
 
 export type CalibrationStep =
   | { kind: 'waiting' }
@@ -67,13 +67,26 @@ export function brightestMean(c: Calibration, quad: Quad): number {
 }
 
 /**
- * Whether `img` shows the screen inside `quad` (pixels) in its white phase:
- * its mean there is close to the brightest seen, so sub-pixel refinement can
- * use this frame.
+ * Whether `img` shows the screen inside `quad` (pixels) in its white phase,
+ * so sub-pixel refinement can use this frame: evenly bright (every other
+ * pattern is at least a fifth black), and not much dimmer than the
+ * brightest seen. Not close to it: a phone's auto exposure darkens the
+ * whole frame when the screen turns all white, so the white phase can look
+ * dimmer than the white halves of the other patterns did.
  */
 export function isWhitePhase(img: GrayImage, quad: Quad, brightestMean: number): boolean {
-  const s = sumInPolygon(img, quad);
-  return s.count > 0 && s.sum / s.count >= 0.9 * brightestMean;
+  // Stay clear of the edges: the corners are only roughly known yet.
+  const cx = quad.reduce((s, p) => s + p[0], 0) / 4;
+  const cy = quad.reduce((s, p) => s + p[1], 0) / 4;
+  const inner = quad.map(([x, y]) => [cx + 0.8 * (x - cx), cy + 0.8 * (y - cy)] as const);
+  const values: number[] = [];
+  forEachInPolygon(img, inner, (v) => values.push(v));
+  if (values.length < 16) return false;
+  values.sort((a, b) => a - b);
+  const p10 = values[Math.floor(0.1 * (values.length - 1))]!;
+  const p90 = values[Math.floor(0.9 * (values.length - 1))]!;
+  const mean = values.reduce((s, v) => s + v, 0) / values.length;
+  return p10 >= 0.6 * p90 && mean >= 0.45 * brightestMean;
 }
 
 /** Mean brightness inside `quad` (pixels). */

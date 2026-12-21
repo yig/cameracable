@@ -100,6 +100,21 @@ export function sumInPolygon(
   img: GrayImage,
   poly: ReadonlyArray<readonly [number, number]>,
 ): { sum: number; count: number } {
+  let sum = 0;
+  let count = 0;
+  forEachInPolygon(img, poly, (v) => {
+    sum += v;
+    count++;
+  });
+  return { sum, count };
+}
+
+/** Call `fn` with each pixel value whose centre falls inside a convex polygon. */
+export function forEachInPolygon(
+  img: GrayImage,
+  poly: ReadonlyArray<readonly [number, number]>,
+  fn: (value: number) => void,
+): void {
   let minY = Infinity;
   let maxY = -Infinity;
   for (const [, y] of poly) {
@@ -108,8 +123,6 @@ export function sumInPolygon(
   }
   const y0 = Math.max(0, Math.ceil(minY - 0.5));
   const y1 = Math.min(img.height - 1, Math.floor(maxY - 0.5));
-  let sum = 0;
-  let count = 0;
   for (let y = y0; y <= y1; y++) {
     const cy = y + 0.5;
     let xMin = Infinity;
@@ -125,12 +138,8 @@ export function sumInPolygon(
     }
     const x0 = Math.max(0, Math.ceil(xMin - 0.5));
     const x1 = Math.min(img.width - 1, Math.floor(xMax - 0.5));
-    for (let x = x0; x <= x1; x++) {
-      sum += img.data[y * img.width + x]!;
-      count++;
-    }
+    for (let x = x0; x <= x1; x++) fn(img.data[y * img.width + x]!);
   }
-  return { sum, count };
 }
 
 /** Downscale by averaging (area filter), e.g. a camera frame to detection size. */

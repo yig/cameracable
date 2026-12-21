@@ -69,4 +69,24 @@ describe('Calibration', () => {
     expect(isWhitePhase(frame(0.5), screen, bright)).toBe(true);
     expect(isWhitePhase(frame(1.5), screen, bright)).toBe(false);
   });
+
+  it('knows the white phase when auto exposure dimmed it, but not half-black patterns', () => {
+    const at = (screenLevel: number) =>
+      renderScene({
+        width: W,
+        height: H,
+        screen,
+        background: 150,
+        screenLevel,
+        distractors,
+        seed: 3,
+      });
+    const bright = meanInside(at(250), screen);
+    // An all-white screen that the camera exposed darker than before.
+    expect(isWhitePhase(at(170), screen, bright)).toBe(true);
+    // The same screen with its left half black (a window pattern).
+    const half = at(250);
+    for (let y = 0; y < H; y++) for (let x = 0; x < 240; x++) half.data[y * W + x] = 5;
+    expect(isWhitePhase(half, screen, bright)).toBe(false);
+  });
 });

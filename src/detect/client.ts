@@ -3,6 +3,8 @@ import type { DetectResponse, RefineResponse, WorkerRequest, WorkerResponse } fr
 
 import { DETECT_WIDTH_PX } from './constants';
 
+/** A refinement not answered by then is given up (worker stuck or failed). */
+const REFINE_TIMEOUT_MS = 8000;
 /** Largest frame width used for sub-pixel refinement. */
 export const REFINE_MAX_WIDTH = 2048;
 
@@ -18,7 +20,7 @@ export class DetectorClient {
   private busy = false;
   private lastSent = 0;
   private nextId = 1;
-  private readonly pendingRefines = new Map<number, (r: RefineResponse) => void>();
+  private readonly pendingRefines = new Map<number, (r: RefineResponse | null) => void>();
 
   constructor(
     private readonly onResult: (r: DetectResponse) => void,
@@ -39,6 +41,9 @@ export class DetectorClient {
     this.worker.onerror = (e) => {
       this.busy = false;
       console.error('Detection worker error', e.message);
+      // Whatever was asked will not be answered.
+      for (const resolve of this.pendingRefines.values()) resolve(null);
+      this.pendingRefines.clear();
     };
   }
 
@@ -60,6 +65,10 @@ export class DetectorClient {
     return new Promise((resolve) => {
       this.pendingRefines.set(id, resolve);
       this.post({ kind: 'refine', id, ...frame, quad }, frame.rgba);
+      // Never leave a caller waiting: give up after a while.
+      setTimeout(() => {
+        if (this.pendingRefines.delete(id)) resolve(null);
+      }, REFINE_TIMEOUT_MS);
     });
   }
 

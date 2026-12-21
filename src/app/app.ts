@@ -634,11 +634,15 @@ export class App {
     const f = c.found;
     if (f) {
       const white = isWhitePhase(gray, f.quad, f.bright);
-      if (f.stage === 'refine' && white) {
+      // No frame looked like the white pattern for two cycles: carry on with
+      // the corners as found rather than wait for ever.
+      const giveUp = f.stage === 'refine' && now - f.since > 2 * CYCLE_S * 1000;
+      if (f.stage === 'refine' && (white || giveUp)) {
         // Refine the corners on a frame where the screen is white.
         f.stage = 'refining';
-        this.refined = null;
-        void this.refineCorners().finally(() => {
+        // Refining on a patterned frame would pull the edges to the patterns.
+        const refined = white ? ((this.refined = null), this.refineCorners()) : Promise.resolve();
+        void refined.finally(() => {
           f.stage = 'lock';
           void this.lockForCalibration(c).then(() => {
             if (this.calibrating !== c) return;
