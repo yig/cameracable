@@ -15,6 +15,15 @@ interface ScreenDetails extends EventTarget {
   readonly currentScreen: ScreenDetailed;
 }
 type WindowWithScreens = Window & { getScreenDetails?(): Promise<ScreenDetails> };
+/** Safari before 16.4 and iPad Safari name the Fullscreen API with a prefix. */
+type WebkitElement = HTMLElement & { webkitRequestFullscreen?(): Promise<void> | void };
+type WebkitDocument = Document & {
+  webkitFullscreenElement?: Element | null;
+  webkitExitFullscreen?(): Promise<void> | void;
+};
+
+/** How the output is being shown full screen. */
+export type PresentMode = 'fullscreen' | 'window';
 
 export interface DisplayOption {
   index: number;
@@ -32,28 +41,67 @@ export function pickPresentationScreen(options: DisplayOption[]): number | null 
 /**
  * Full-screen presentation of one element, optionally on another display,
  * with the cursor hidden when idle and double-click/tap to exit.
+ *
+ * Where the page cannot go full screen (iPhone Safari allows it only for
+ * videos), the element fills the browser window instead ('window' mode);
+ * opened from the Home Screen, that window has no browser bars either.
  */
 export class Presenter {
   private details: ScreenDetails | null = null;
   private idleTimer = 0;
+  /** Filling the window without the Fullscreen API. */
+  private inWindow = false;
 
   constructor(
     private readonly element: HTMLElement,
-    onChange: (presenting: boolean) => void,
+    private readonly onChange: (presenting: boolean) => void,
   ) {
-    document.addEventListener('fullscreenchange', () => {
-      const on = this.isPresenting;
-      element.classList.toggle('presenting', on);
-      if (on) this.wakeCursor();
-      else window.clearTimeout(this.idleTimer);
-      onChange(on);
-    });
+    const changed = () => this.changed();
+    document.addEventListener('fullscreenchange', changed);
+    document.addEventListener('webkitfullscreenchange', changed);
     element.addEventListener('pointermove', () => this.wakeCursor());
     element.addEventListener('dblclick', () => void this.exit());
+    // iOS does not reliably turn a double tap into dblclick.
+    let lastTap = 0;
+    element.addEventListener('pointerup', (e) => {
+      if (e.pointerType !== 'touch') return;
+      if (e.timeStamp - lastTap < 350) {
+        lastTap = 0;
+        void this.exit();
+      } else {
+        lastTap = e.timeStamp;
+      }
+    });
   }
 
   get isPresenting(): boolean {
-    return document.fullscreenElement === this.element;
+    return this.inWindow || fullscreenElement() === this.element;
+  }
+
+  /** Whether this browser lets a page element go full screen. */
+  static get canFullscreen(): boolean {
+    const el = document.documentElement as WebkitElement;
+    return (
+      typeof el.requestFullscreen === 'function' || typeof el.webkitRequestFullscreen === 'function'
+    );
+  }
+
+  /** Opened from the Home Screen or as an installed app: no browser bars. */
+  static get standalone(): boolean {
+    return (
+      window.matchMedia('(display-mode: standalone)').matches ||
+      window.matchMedia('(display-mode: fullscreen)').matches ||
+      (navigator as Navigator & { standalone?: boolean }).standalone === true
+    );
+  }
+
+  private changed(): void {
+    const on = this.isPresenting;
+    this.element.classList.toggle('presenting', on);
+    document.documentElement.classList.toggle('presenting-in-window', this.inWindow);
+    if (on) this.wakeCursor();
+    else window.clearTimeout(this.idleTimer);
+    this.onChange(on);
   }
 
   static get canChooseDisplay(): boolean {
@@ -80,11 +128,25 @@ export class Presenter {
     }));
   }
 
-  /** Go full screen, on display `screenIndex` if given and supported. */
-  async present(screenIndex?: number): Promise<void> {
-    const screen = screenIndex !== undefined ? this.details?.screens[screenIndex] : undefined;
-    const options = screen ? ({ screen } as FullscreenOptions) : undefined;
-    await this.element.requestFullscreen(options);
+  /**
+   * Go full screen, on display `screenIndex` if given and supported, or
+   * else fill the window. Returns how it is shown.
+   */
+  async present(screenIndex?: number): Promise<PresentMode> {
+    const el = this.element as WebkitElement;
+    if (typeof el.requestFullscreen === 'function') {
+      const screen = screenIndex !== undefined ? this.details?.screens[screenIndex] : undefined;
+      const options = screen ? ({ screen } as FullscreenOptions) : undefined;
+      await el.requestFullscreen(options);
+      return 'fullscreen';
+    }
+    if (typeof el.webkitRequestFullscreen === 'function') {
+      await el.webkitRequestFullscreen();
+      return 'fullscreen';
+    }
+    this.inWindow = true;
+    this.changed();
+    return 'window';
   }
 
   /** Usable area of display `screenIndex` (from `displays()`), if known. */
@@ -95,7 +157,15 @@ export class Presenter {
   }
 
   async exit(): Promise<void> {
-    if (this.isPresenting) await document.exitFullscreen();
+    if (this.inWindow) {
+      this.inWindow = false;
+      this.changed();
+      return;
+    }
+    if (fullscreenElement() !== this.element) return;
+    const doc = document as WebkitDocument;
+    if (typeof doc.exitFullscreen === 'function') await doc.exitFullscreen();
+    else await doc.webkitExitFullscreen?.();
   }
 
   private wakeCursor(): void {
@@ -104,4 +174,9 @@ export class Presenter {
     if (!this.isPresenting) return;
     this.idleTimer = window.setTimeout(() => this.element.classList.add('idle'), 2000);
   }
+}
+
+function fullscreenElement(): Element | null {
+  const doc = document as WebkitDocument;
+  return doc.fullscreenElement ?? doc.webkitFullscreenElement ?? null;
 }

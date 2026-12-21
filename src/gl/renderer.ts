@@ -260,7 +260,16 @@ export class Renderer {
       this.superResolved = false;
     }
     this.lastOutput = output;
+    return this.presentLast();
+  }
 
+  /**
+   * Draw the last enhanced image (and overlay) to the canvas again, without
+   * a new camera frame: while paused, and after the canvas changes size.
+   */
+  presentLast(): boolean {
+    const output = this.lastOutput;
+    if (!output || output.width === 0) return false;
     this.resizeCanvas();
     const gl = this.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);

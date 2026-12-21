@@ -479,6 +479,39 @@ button.help:hover {
   border-radius: 0;
 }
 
+/* A note shown briefly over the output while presenting. */
+.present-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 1.5rem;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(32rem, calc(100% - 2rem));
+  margin: 0;
+  padding: 0.6rem 0.9rem;
+  background: rgb(0 0 0 / 75%);
+  color: #fff;
+  border-radius: 0.5rem;
+  font-size: 0.9rem;
+  text-align: center;
+  pointer-events: none;
+}
+
+/* Without the Fullscreen API (iPhone): fill the browser window instead. */
+.presenting-in-window,
+.presenting-in-window body {
+  overflow: hidden;
+}
+
+.presenting-in-window .frame.presenting {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  width: 100vw;
+  height: 100dvh;
+  margin: 0;
+}
+
 .frame.presenting.idle {
   cursor: none;
 }

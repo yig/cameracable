@@ -53,6 +53,7 @@ right whatever is shown next.
 | Key        | Action                                         |
 | ---------- | ---------------------------------------------- |
 | F          | Full screen on/off                             |
+| P or Space | Pause (freeze the output) or go live again     |
 | L          | Lock or unlock the corners                     |
 | D          | Show every detection candidate (debugging)     |
 | Arrow keys | Nudge the focused corner handle (Shift: 10 px) |

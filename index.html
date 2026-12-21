@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#000000" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta
       name="description"
       content="Point a camera at any screen and show it straightened and full screen on a projector."
@@ -156,6 +157,14 @@
             Present
           </button>
           <button
+            id="pause"
+            type="button"
+            aria-pressed="false"
+            title="Freeze the output on the current image (P or Space)"
+          >
+            Pause
+          </button>
+          <button
             id="projector-window"
             type="button"
             hidden
@@ -223,6 +232,7 @@
       <figure class="view">
         <div id="output-frame" class="frame">
           <canvas id="output"></canvas>
+          <p id="present-hint" class="present-hint" hidden></p>
         </div>
         <figcaption>
           <span>Straightened</span>
@@ -335,6 +345,11 @@
         <dd>
           Shows the straightened screen full screen. Press <kbd>Esc</kbd> or <kbd>F</kbd> to come
           back.
+        </dd>
+        <dt>Pause <kbd>P</kbd> <kbd>Space</kbd></dt>
+        <dd>
+          Freezes the output on the current image, for example while you switch windows on the
+          shared screen. Press again to go live.
         </dd>
         <dt>Projector window</dt>
         <dd>

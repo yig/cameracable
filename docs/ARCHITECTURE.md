@@ -282,6 +282,26 @@ Presentation uses the Fullscreen API, the Screen Wake Lock API, an idle
 cursor hide and, on desktop Chrome, the Window Management API to put the
 output on the projector while controls stay on the primary display. (Issue #7.)
 
+Where the page cannot go full screen (iPhone Safari allows the Fullscreen
+API only for videos; iPad Safari has it with a `webkit` prefix),
+`Presenter` makes the output fill the browser window instead and suggests
+adding the app to the Home Screen, which opens it without browser bars.
+Double-tap (detected from touch pointer events, since iOS does not reliably
+send `dblclick`), F or Esc come back.
+
+**Pause** (P or Space) freezes the output: the frame loop stops rendering,
+detecting and measuring, and only redraws the last image
+(`Renderer.presentLast`), which a canvas resize (entering full screen)
+would otherwise clear.
+
+**Lost graphics.** The browser may take the WebGL context away (a GPU reset,
+memory pressure, a backgrounded tab on a phone). The app calls
+`preventDefault` on `webglcontextlost`, which asks for it back, and on
+`webglcontextrestored` builds a new `Renderer` (every texture, buffer and
+shader lived on the old context), forgets the colour estimate and Sharp
+text overlay, and resumes by itself. If the context does not come back
+within 5 s, it asks for a reload.
+
 The **projector window** (`src/ui/projector-window.ts`) is the alternative
 that keeps the controls visible: a same-origin popup, placed on the chosen
 display, shows the output canvas through `canvas.captureStream()` in a

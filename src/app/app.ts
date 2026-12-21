@@ -130,6 +130,12 @@ export class App {
   /** Edge-fit residual of the last refinement (pixels), if any. */
   private refined: number | null = null;
   private readonly presentButton = byId<HTMLButtonElement>('present');
+  private readonly pauseButton = byId<HTMLButtonElement>('pause');
+  /** Frozen: the output keeps showing its last image. */
+  private paused = false;
+  /** Set while waiting for the browser to give back a lost WebGL context. */
+  private contextTimer = 0;
+  private hintTimer = 0;
   private readonly displaySelect = byId<HTMLSelectElement>('display-select');
   private readonly chooseDisplayButton = byId<HTMLButtonElement>('choose-display');
   private readonly projectorButton = byId<HTMLButtonElement>('projector-window');
@@ -150,6 +156,7 @@ export class App {
       this.presentButton.textContent = on ? 'Exit full screen' : 'Present';
     });
     this.presentButton.addEventListener('click', () => void this.togglePresent());
+    this.pauseButton.addEventListener('click', () => this.togglePause());
     this.projector = new ProjectorWindow(this.outputCanvas, (open) => {
       this.projectorButton.textContent = open ? 'Close projector window' : 'Projector window';
       if (!open && this.renderer) this.renderer.canvasSize = null;
@@ -214,14 +221,19 @@ export class App {
       void this.camera.setExposureCompensation(Number(this.exposure.value)).catch(() => undefined);
     });
     this.camera.video.addEventListener('resize', () => this.updateTrackInfo(this.camera.info()));
+    // The browser can take the GPU away (driver reset, memory pressure, a
+    // backgrounded tab). preventDefault asks for it back; once restored,
+    // everything on the GPU is rebuilt and rendering resumes by itself.
     this.outputCanvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
       this.stopRendering();
-      this.setMessage('The graphics context was lost. Restart the camera to continue.');
+      this.setMessage('The graphics were reset. Restarting…');
+      window.clearTimeout(this.contextTimer);
+      this.contextTimer = window.setTimeout(() => {
+        this.setMessage('The browser did not give the graphics back. Reload the page to continue.');
+      }, 5000);
     });
-    this.outputCanvas.addEventListener('webglcontextrestored', () => {
-      this.renderer = null;
-    });
+    this.outputCanvas.addEventListener('webglcontextrestored', () => this.onContextRestored());
     const urlQuad = parseQuad(new URLSearchParams(location.search).get('corners'));
     if (urlQuad) {
       this.autoDetect.checked = false;
@@ -241,7 +253,34 @@ export class App {
     document.addEventListener('keydown', (e) => this.onKey(e));
   }
 
-  /** Shortcuts: F full screen, L lock, D detection overlay, Esc cancel tapping. */
+  /** Rebuild the renderer on the restored context and carry on. */
+  private onContextRestored(): void {
+    window.clearTimeout(this.contextTimer);
+    this.renderer = null;
+    this.profiler = null;
+    this.enhancer.reset();
+    if (this.camera.track?.readyState !== 'live') {
+      this.setMessage('');
+      return;
+    }
+    this.startRendering();
+    if (this.renderer) this.setMessage('');
+    // The overlay lived on the old context.
+    if (this.sharpTextToggle.checked) void this.makeSharpText();
+  }
+
+  /** Freeze the output on its current image, or go live again. */
+  private togglePause(): void {
+    this.paused = !this.paused;
+    this.pauseButton.textContent = this.paused ? 'Resume' : 'Pause';
+    this.pauseButton.setAttribute('aria-pressed', String(this.paused));
+    this.pauseButton.classList.toggle('primary', this.paused);
+    // Paused frames are not rendered: do not count them as falling behind.
+    this.speed.reset();
+    this.showInfo();
+  }
+
+  /** Shortcuts: F full screen, P/Space pause, L lock, D detection overlay, Esc cancel tapping. */
   private onKey(e: KeyboardEvent): void {
     const t = e.target;
     if (
@@ -256,6 +295,12 @@ export class App {
       case 'f':
         void this.togglePresent();
         break;
+      case 'p':
+      case ' ':
+        if (e.key === ' ' && t instanceof HTMLButtonElement) return; // Space presses buttons
+        e.preventDefault();
+        this.togglePause();
+        break;
       case 'l':
         this.toggleLock();
         break;
@@ -263,6 +308,8 @@ export class App {
         this.candidatesLayer.hidden = !this.candidatesLayer.hidden;
         break;
       case 'escape':
+        // (Real full screen handles Esc itself; filling the window does not.)
+        if (this.presenter.isPresenting) void this.presenter.exit();
         if (this.editor.isTapping) {
           this.editor.cancelTapping();
           this.onTapProgress(-1);
@@ -353,6 +400,12 @@ export class App {
       if (this.calibrating) this.calibrationStep();
       if (renderer.isContextLost) return;
       renderer.canvasSize = this.projector.pixelSize;
+      if (this.paused) {
+        // Keep the frozen image on screen (it must be redrawn if the canvas
+        // is resized, e.g. on entering full screen).
+        renderer.presentLast();
+        return;
+      }
       const frame = { video: this.camera.video, quad: this.quad, aspect: this.outputAspect() };
       renderer.enhancement = {
         enabled: this.enhanceToggle.checked,
@@ -445,12 +498,28 @@ export class App {
     }
     const index = this.displaySelect.value === '' ? undefined : Number(this.displaySelect.value);
     try {
-      await this.presenter.present(index);
+      const mode = await this.presenter.present(index);
+      if (mode === 'window') {
+        this.showPresentHint(
+          Presenter.standalone
+            ? 'Double-tap to come back.'
+            : 'This browser can’t go full screen. For no browser bars, add CameraCable to the Home Screen (Share → Add to Home Screen) and open it from there. Double-tap to come back.',
+        );
+      }
     } catch (err) {
       this.setMessage(
         `Could not go full screen: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
+  }
+
+  /** A note over the output for a few seconds (the controls are hidden). */
+  private showPresentHint(text: string): void {
+    const hint = byId('present-hint');
+    hint.textContent = text;
+    hint.hidden = false;
+    window.clearTimeout(this.hintTimer);
+    this.hintTimer = window.setTimeout(() => (hint.hidden = true), 6000);
   }
 
   /**
@@ -879,6 +948,10 @@ export class App {
   }
 
   private showInfo(): void {
+    if (this.paused) {
+      this.info.textContent = `${this.trackText} · paused`;
+      return;
+    }
     const fps = this.fps.rate;
     const sr = this.renderer?.superResolved ? ' · super-resolved ×2' : '';
     const shed = this.shed.length ? ` · to keep up, turned off ${this.shed.join(', ')}` : '';
