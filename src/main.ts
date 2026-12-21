@@ -2,7 +2,7 @@ import './style.css';
 import { App } from './app/app';
 import { byId } from './app/dom';
 import { registerServiceWorker, setupInstallButton } from './pwa/install';
-import { setupHelpPopovers } from './ui/help';
+import { setupPopovers } from './ui/popovers';
 import {
   browserEnv,
   detectCapabilities,
@@ -23,13 +23,13 @@ function showUnsupported(caps: Capability[]): void {
     list.append(li);
   }
   byId('unsupported').hidden = false;
-  byId('stage').hidden = true;
-  byId('start').hidden = true;
+  byId('workspace').hidden = true;
+  byId('bar').hidden = true;
 }
 
 registerServiceWorker();
 setupInstallButton(byId<HTMLButtonElement>('install'));
-setupHelpPopovers();
+setupPopovers();
 
 const caps = detectCapabilities(browserEnv());
 if (missingRequired(caps).length > 0) {

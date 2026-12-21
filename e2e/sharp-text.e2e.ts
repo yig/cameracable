@@ -1,6 +1,6 @@
 import type { Page } from 'playwright';
 import { describe, it } from 'vitest';
-import { CORNERS, openApp, useBrowser, waitForText } from './app';
+import { CORNERS, openAdjust, openApp, useBrowser, waitForText } from './app';
 
 useBrowser();
 
@@ -27,6 +27,7 @@ describe('sharp text', () => {
     await slide(page, lines);
     await page.click('#start');
     await waitForText(page, 'info', /rendering/);
+    await openAdjust(page);
     await page.click('#sharp-text');
     await waitForText(page, 'message', /Sharp text: [34] lines redrawn/, 60_000);
     await slide(page, [...lines.slice(0, 2), 'Hiring is paused', lines[3]!]);

@@ -31,6 +31,8 @@
     /** 'patterns' (the calibration page) or a function drawing a slide on a 2D canvas. */
     content: null,
     streams: [],
+    /** Constraints the app asked for, one per start. */
+    requests: [],
   };
   window.cam = cam;
   // The page's own clock for the patterns, like calibrate.html.
@@ -183,7 +185,14 @@
     viewCtx.drawImage(raw, 0, 0);
   }
 
-  navigator.mediaDevices.getUserMedia = async () => {
+  navigator.mediaDevices.enumerateDevices = async () =>
+    ['Desk camera', 'Phone camera'].map((label, i) => ({
+      kind: 'videoinput',
+      deviceId: `cam${i}`,
+      label,
+    }));
+  navigator.mediaDevices.getUserMedia = async (constraints) => {
+    cam.requests.push(constraints);
     if (!cam.content)
       cam.slide((ctx, w, h) => ((ctx.fillStyle = '#fff'), ctx.fillRect(0, 0, w, h)));
     tick();

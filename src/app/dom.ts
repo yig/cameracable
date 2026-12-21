@@ -10,3 +10,10 @@ export function showControl(input: HTMLElement, visible: boolean): void {
   const wrapper = input.closest('label') ?? input;
   wrapper.hidden = !visible;
 }
+
+/** Change the text of a button that also has an icon, and optionally the icon (a symbol of index.html). */
+export function setLabel(button: HTMLElement, text: string, icon?: string): void {
+  const label = button.querySelector('.label');
+  if (label && label.textContent !== text) label.textContent = text;
+  if (icon) button.querySelector('use')?.setAttribute('href', `#i-${icon}`);
+}

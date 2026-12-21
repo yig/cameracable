@@ -299,7 +299,7 @@ the browser presented. When we render fewer than 85% of them over 3 s,
 `SpeedGovernor` asks the app to turn off the costliest remaining step
 (**Keep up with the camera**, on by default): super-resolution, then moiré
 reduction, then denoising, then sharpening, one per window so each step's
-effect is seen first. Turned-off steps are named in the info line and come
+effect is seen first. Turned-off steps are named in the last line of the Adjust panel and come
 back when ticked again. Opening the app with `?profile` shows the GPU time
 of each pass (timer queries, or with `?profile=finish` wall-clock time with
 a one-pixel read after each pass, for GPUs whose timers read zero).
@@ -365,12 +365,27 @@ popup is opened with Chromium's `fullscreen` window feature, which takes
 effect with the window-management permission; otherwise double-clicking it
 goes full screen. (Issue #23.)
 
-The toolbar in `index.html` groups the controls by task (camera, screen,
-image, output, text). Each group has a "?" button that opens an explanation
-using the native Popover API. `src/ui/help.ts` only positions it under its
-button, and browsers without popovers hide the buttons in CSS. Every control
-also has a short `title` hint. When you add a control, describe it in its
-group's popover too.
+**Layout** (issue #59). By default only five controls show: Start camera
+(with a menu to choose the camera), Calibrate, Adjust, Pause and Present. The
+panel **Adjust** opens holds the screen and image settings, the single
+clean-up steps sit behind a second disclosure in it (Fine-tune), and the
+technical numbers are its last line. Projector window and display choice are
+in a menu next to Present. Pressing Calibrate shows the calibration page's
+address to open, copy or share (`src/ui/calibration-card.ts`).
+
+The body is a grid exactly as high as the window, so the page does not
+scroll: controls on top and the panel at the side in wide windows, both at
+the bottom in upright ones. Messages and the panel take room from the
+**stage**, never cover it. The stage is a CSS size container: container units
+size each frame to its share and its content's aspect ratio (`--ratio`), and
+a container query puts the views side by side or on top of each other,
+whichever suits. `e2e/layout.e2e.ts` checks that nothing is cut off, down to a
+320 px wide phone.
+
+Help texts and menus use the native Popover API; `src/ui/popovers.ts` only
+places them next to their button. Every control also has a short `title`
+hint. A new setting goes into the panel, with a paragraph in the help text of
+its section; think twice before adding one to the default view.
 
 ### 7. Installable and offline (`src/pwa/`, `public/`)
 

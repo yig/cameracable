@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#000000" />
+    <meta name="theme-color" content="#0c0d10" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta
       name="description"
@@ -15,243 +15,338 @@
     <title>CameraCable</title>
   </head>
   <body>
-    <header class="toolbar">
-      <div class="brand">
-        <img src="./icon.svg" alt="" width="28" height="28" />
-        <strong>CameraCable</strong>
-        <button id="install" type="button" hidden>Install app</button>
-      </div>
+    <svg class="sprite" aria-hidden="true">
+      <symbol id="i-camera" viewBox="0 0 24 24">
+        <path
+          d="M4 8h3.2l1.6-2.5h6.4L16.8 8H20a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"
+        />
+        <circle cx="12" cy="13" r="3.2" />
+      </symbol>
+      <symbol id="i-calibrate" viewBox="0 0 24 24">
+        <path
+          d="M3 8V5a1 1 0 0 1 1-1h3M17 4h3a1 1 0 0 1 1 1v3M21 16v3a1 1 0 0 1-1 1h-3M7 20H4a1 1 0 0 1-1-1v-3"
+        />
+        <circle cx="12" cy="12" r="3.5" />
+        <path d="M12 6.5v2M12 15.5v2M6.5 12h2M15.5 12h2" />
+      </symbol>
+      <symbol id="i-adjust" viewBox="0 0 24 24">
+        <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+        <circle cx="15" cy="7" r="2" />
+        <circle cx="9" cy="17" r="2" />
+      </symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5v14M15.5 5v14" /></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.2v13.6L19 12z" /></symbol>
+      <symbol id="i-present" viewBox="0 0 24 24">
+        <rect x="3" y="4" width="18" height="12" rx="1.5" />
+        <path d="M12 16v4M8.5 20h7M12 13V7.5M9.5 9.8 12 7.3l2.5 2.5" />
+      </symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" /></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24">
+        <rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2" />
+        <path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5" />
+      </symbol>
+      <symbol id="i-share" viewBox="0 0 24 24">
+        <path
+          d="M12 14.5V4M8.5 7 12 3.5 15.500 7M8 10.500H6.500a1 1 0 0 0-1 1V19a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-7.500a1 1 0 0 0-1-1H16"
+        />
+      </symbol>
+      <symbol id="i-close" viewBox="0 0 24 24">
+        <path d="M6.500 6.500l11 11M17.500 6.500l-11 11" />
+      </symbol>
+    </svg>
 
-      <div class="group" role="group" aria-labelledby="group-camera">
-        <div class="group-head">
-          <span id="group-camera">Camera</span>
-          <button
-            class="help"
-            type="button"
-            popovertarget="help-camera"
-            aria-label="About the camera controls"
-          >
-            ?
-          </button>
-        </div>
-        <div class="group-body">
-          <button id="start" type="button" class="primary" title="Ask for camera access and start">
-            Start camera
-          </button>
-          <label class="control" hidden title="Switch to another connected camera">
-            <span class="sr-only">Camera</span>
-            <select id="camera-select"></select>
-          </label>
-          <label
-            class="control"
-            title="Camera picture size: smaller is faster and uses less memory"
-          >
-            <span>Resolution</span>
-            <select id="resolution">
-              <option value="3840" selected>4K</option>
-              <option value="1920">1080p</option>
-              <option value="1280">720p</option>
-            </select>
-          </label>
-          <label class="control" hidden title="Stop the camera readjusting as the slide changes">
-            <input id="lock-auto" type="checkbox" />
-            <span>Lock exposure &amp; focus</span>
-          </label>
-          <label class="control" hidden title="Exposure compensation">
-            <span>Brightness</span>
-            <input id="exposure" type="range" />
-          </label>
-        </div>
-      </div>
-
-      <div class="group" role="group" aria-labelledby="group-screen">
-        <div class="group-head">
-          <span id="group-screen">Screen</span>
-          <button
-            class="help"
-            type="button"
-            popovertarget="help-screen"
-            aria-label="About finding the screen"
-          >
-            ?
-          </button>
-        </div>
-        <div class="group-body">
-          <label class="control" title="Keep finding and following the screen in the camera view">
-            <input id="auto-detect" type="checkbox" checked />
-            <span>Auto-detect</span>
-          </label>
-          <button id="lock-corners" type="button" title="Freeze the corners where they are (L)">
-            Lock corners
-          </button>
-          <button
-            id="tap-corners"
-            type="button"
-            title="Click the screen’s four corners in the camera view"
-          >
-            Tap corners
-          </button>
-          <button id="calibrate" type="button" title="Find the screen with a blinking test page">
-            Calibrate
-          </button>
-          <label class="control" title="Aspect ratio of the straightened image">
-            <span>Shape</span>
-            <select id="aspect-select"></select>
-          </label>
-        </div>
-      </div>
-
-      <div class="group" role="group" aria-labelledby="group-image">
-        <div class="group-head">
-          <span id="group-image">Image</span>
-          <button
-            class="help"
-            type="button"
-            popovertarget="help-image"
-            aria-label="About the image clean-up"
-          >
-            ?
-          </button>
-        </div>
-        <div class="group-body">
-          <label class="control" title="Correct colour, contrast and uneven brightness">
-            <input id="enhance" type="checkbox" checked />
-            <span>Enhance</span>
-          </label>
-          <label class="control" title="Remove wavy patterns from filming a pixel grid">
-            <input id="reduce-moire" type="checkbox" checked />
-            <span>Reduce moiré</span>
-          </label>
-          <label class="control" title="Smooth out camera noise">
-            <input id="denoise" type="checkbox" checked />
-            <span>Denoise</span>
-          </label>
-          <label class="control" title="Make text crisper">
-            <input id="sharpen" type="checkbox" checked />
-            <span>Sharpen</span>
-          </label>
-          <label class="control" title="Add detail when the projector shows the image enlarged">
-            <input id="super-res" type="checkbox" checked />
-            <span>Super-resolution</span>
-          </label>
-          <label
-            class="control"
-            title="When rendering falls behind the camera, turn off super-resolution, then moiré reduction, denoising and sharpening, one at a time"
-          >
-            <input id="keep-up" type="checkbox" checked />
-            <span>Keep up with the camera</span>
-          </label>
-          <label
-            class="control"
-            title="Redraw recognized text crisply in the closest installed font"
-          >
-            <input id="sharp-text" type="checkbox" />
-            <span>Sharp text</span>
-          </label>
-        </div>
-      </div>
-
-      <div class="group" role="group" aria-labelledby="group-output">
-        <div class="group-head">
-          <span id="group-output">Output</span>
-          <button
-            class="help"
-            type="button"
-            popovertarget="help-output"
-            aria-label="About showing the output"
-          >
-            ?
-          </button>
-        </div>
-        <div class="group-body">
-          <button id="present" type="button" class="primary" title="Show full screen (F)">
-            Present
-          </button>
-          <button
-            id="pause"
-            type="button"
-            aria-pressed="false"
-            title="Freeze the output on the current image (P or Space)"
-          >
-            Pause
-          </button>
-          <button
-            id="projector-window"
-            type="button"
-            hidden
-            title="Open the output in a window you can move to the projector"
-          >
-            Projector window
-          </button>
-          <button id="choose-display" type="button" hidden title="Pick which display to present on">
-            Choose display…
-          </button>
-          <label class="control" hidden title="Display to present on">
-            <span>On</span>
-            <select id="display-select"></select>
-          </label>
-        </div>
-      </div>
-
-      <div class="group" role="group" aria-labelledby="group-text">
-        <div class="group-head">
-          <span id="group-text">Text</span>
-          <button class="help" type="button" popovertarget="help-text" aria-label="About Read text">
-            ?
-          </button>
-        </div>
-        <div class="group-body">
-          <button
-            id="read-text"
-            type="button"
-            title="Recognise the text on the screen so you can copy it"
-          >
-            Read text
-          </button>
-        </div>
-      </div>
+    <header class="brand">
+      <img src="./icon.svg" alt="" width="28" height="28" />
+      <strong>CameraCable</strong>
     </header>
+    <div class="extras">
+      <button id="install" type="button" hidden>Install app</button>
+      <button
+        class="help"
+        type="button"
+        popovertarget="help-output"
+        aria-label="How to use CameraCable"
+      >
+        ?
+      </button>
+    </div>
 
-    <p id="message" class="message" role="status"></p>
+    <!-- The controls everyone needs; the rest is in the panel "Adjust" opens. -->
+    <div id="bar" class="bar" role="toolbar" aria-label="Controls">
+      <div class="split">
+        <button
+          id="start"
+          type="button"
+          class="tool primary"
+          title="Ask for camera access and start"
+        >
+          <svg class="icon" aria-hidden="true"><use href="#i-camera" /></svg
+          ><span class="label">Start camera</span>
+        </button>
+        <button
+          id="camera-more"
+          type="button"
+          class="tool more"
+          popovertarget="camera-pop"
+          title="Choose the camera"
+          aria-label="Choose camera"
+          hidden
+        >
+          <svg class="icon" aria-hidden="true"><use href="#i-camera" /></svg
+          ><span class="label">Camera</span
+          ><svg class="icon" aria-hidden="true"><use href="#i-chevron" /></svg>
+        </button>
+      </div>
+      <div class="split">
+        <button
+          id="calibrate"
+          type="button"
+          class="tool"
+          title="Find and measure the screen with a page of test patterns"
+          disabled
+        >
+          <svg class="icon" aria-hidden="true"><use href="#i-calibrate" /></svg
+          ><span class="label">Calibrate</span>
+        </button>
+        <button
+          id="adjust-toggle"
+          type="button"
+          class="tool"
+          aria-expanded="false"
+          aria-controls="adjust"
+          title="Screen and image settings"
+        >
+          <svg class="icon" aria-hidden="true"><use href="#i-adjust" /></svg
+          ><span class="label">Adjust</span
+          ><svg class="icon" aria-hidden="true"><use href="#i-chevron" /></svg>
+        </button>
+      </div>
+      <span class="spacer"></span>
+      <button
+        id="pause"
+        type="button"
+        class="tool"
+        title="Freeze the output on the current image (P or Space)"
+        aria-pressed="false"
+        disabled
+      >
+        <svg class="icon" aria-hidden="true"><use href="#i-pause" /></svg
+        ><span class="label">Pause</span>
+      </button>
+      <div class="split">
+        <button id="present" type="button" class="tool" title="Show full screen (F)" disabled>
+          <svg class="icon" aria-hidden="true"><use href="#i-present" /></svg
+          ><span class="label">Present</span>
+        </button>
+        <button
+          id="present-more"
+          type="button"
+          class="tool more"
+          popovertarget="present-pop"
+          title="Projector window and displays"
+          aria-label="Where to present"
+        >
+          <svg class="icon" aria-hidden="true"><use href="#i-chevron" /></svg>
+        </button>
+      </div>
+    </div>
+
+    <div id="notices" class="notices">
+      <div class="notice">
+        <p id="message" class="message" role="status"></p>
+        <button id="dismiss" type="button" class="quiet" aria-label="Dismiss message">
+          <svg class="icon" aria-hidden="true"><use href="#i-close" /></svg>
+        </button>
+      </div>
+      <section id="calibrate-card" class="card" aria-label="Calibration page" hidden>
+        <p>On the screen you are sharing, open this page and press <em>Start</em> there:</p>
+        <div class="link-row">
+          <a id="calibrate-link" href="./calibrate.html" target="_blank" rel="noopener"></a>
+          <button id="copy-link" type="button">
+            <svg class="icon" aria-hidden="true"><use href="#i-copy" /></svg
+            ><span class="label" aria-live="polite">Copy</span>
+          </button>
+          <button id="share-link" type="button" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#i-share" /></svg
+            ><span class="label">Share</span>
+          </button>
+        </div>
+        <p class="note">
+          <span class="pulse" aria-hidden="true"></span>Looking for its patterns. Keep the whole
+          screen in view.
+        </p>
+      </section>
+    </div>
 
     <section id="unsupported" class="panel" hidden>
       <h2>This browser can’t run CameraCable</h2>
       <ul id="capabilities"></ul>
     </section>
 
-    <main id="stage" class="stage">
-      <figure class="view">
-        <div id="camera-frame" class="frame">
-          <video id="video"></video>
-          <svg id="overlay" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
-            <g id="candidates" hidden></g>
-            <polygon id="quad-outline" points="" />
-          </svg>
-          <div id="camera-hint" class="frame-hint">
-            <p><strong>Point a camera at a laptop or phone screen.</strong></p>
-            <p>
-              Press <em>Start camera</em>. CameraCable finds the screen, straightens it and cleans
-              it up. Then press <em>Present</em> to show it full screen on the projector.
-            </p>
+    <div id="workspace" class="workspace">
+      <main id="stage" class="stage">
+        <div class="views">
+          <figure class="view">
+            <div id="camera-frame" class="frame">
+              <video id="video"></video>
+              <svg id="overlay" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
+                <g id="candidates" hidden></g>
+                <polygon id="quad-outline" points="" />
+              </svg>
+              <div id="camera-hint" class="frame-hint">
+                <p><strong>Point a camera at a laptop or phone screen</strong></p>
+                <p>CameraCable finds it, straightens it and cleans it up.</p>
+              </div>
+            </div>
+            <figcaption>
+              <span>Camera</span>
+              <span id="detect-status" class="status"></span>
+              <span id="detect-announce" class="sr-only" role="status"></span>
+            </figcaption>
+          </figure>
+          <figure class="view">
+            <div id="output-frame" class="frame">
+              <canvas id="output" role="img" aria-label="The straightened screen"></canvas>
+              <div id="output-hint" class="frame-hint">
+                <p>The straightened screen appears here</p>
+              </div>
+              <p id="present-hint" class="present-hint" hidden></p>
+            </div>
+            <figcaption>
+              <span>Output</span>
+              <span id="output-status" class="status"></span>
+            </figcaption>
+          </figure>
+        </div>
+      </main>
+
+      <aside id="adjust" class="adjust" aria-label="Screen and image settings" hidden>
+        <section class="settings" aria-labelledby="group-screen">
+          <div class="settings-head">
+            <h2 id="group-screen">Screen</h2>
+            <button
+              class="help"
+              type="button"
+              popovertarget="help-screen"
+              aria-label="About finding the screen"
+            >
+              ?
+            </button>
           </div>
-        </div>
-        <figcaption>
-          <span>Camera <span id="detect-status" class="status"></span></span>
-          <span id="detect-announce" class="sr-only" role="status"></span>
-          <span id="info" class="info"></span>
-        </figcaption>
-      </figure>
-      <figure class="view">
-        <div id="output-frame" class="frame">
-          <canvas id="output" role="img" aria-label="The straightened screen"></canvas>
-          <p id="present-hint" class="present-hint" hidden></p>
-        </div>
-        <figcaption>
-          <span>Straightened</span>
-          <span class="info">press <kbd>F</kbd> or Present for full screen</span>
-        </figcaption>
-      </figure>
-    </main>
+          <label class="row" title="Keep finding and following the screen in the camera view"
+            ><span>Auto-detect</span><input id="auto-detect" type="checkbox" class="switch" checked
+          /></label>
+          <label class="row" title="Aspect ratio of the straightened image"
+            ><span>Shape</span
+            ><select id="aspect-select"></select
+          ></label>
+          <div class="row pair">
+            <button id="lock-corners" type="button" title="Freeze the corners where they are (L)">
+              Lock corners
+            </button>
+            <button
+              id="tap-corners"
+              type="button"
+              title="Tap the screen’s four corners in the camera view"
+            >
+              Tap corners
+            </button>
+          </div>
+        </section>
+        <section class="settings" aria-labelledby="group-image">
+          <div class="settings-head">
+            <h2 id="group-image">Image</h2>
+            <button
+              class="help"
+              type="button"
+              popovertarget="help-image"
+              aria-label="About the image settings"
+            >
+              ?
+            </button>
+          </div>
+          <label class="row" title="Correct colour, contrast and uneven brightness"
+            ><span>Enhance</span><input id="enhance" type="checkbox" class="switch" checked
+          /></label>
+          <label
+            class="row"
+            title="When rendering falls behind the camera, turn off super-resolution, then moiré reduction, denoising and sharpening, one at a time"
+            ><span>Keep up with the camera</span
+            ><input id="keep-up" type="checkbox" class="switch" checked
+          /></label>
+          <label class="row" title="Camera picture size: smaller is faster and uses less memory"
+            ><span>Resolution</span>
+            <select id="resolution">
+              <option value="3840" selected>4K</option>
+              <option value="1920">1080p</option>
+              <option value="1280">720p</option>
+            </select></label
+          >
+          <label class="row" hidden title="Stop the camera readjusting as the slide changes"
+            ><span>Lock exposure &amp; focus</span
+            ><input id="lock-auto" type="checkbox" class="switch"
+          /></label>
+          <label class="row" hidden title="Exposure compensation"
+            ><span>Brightness</span><input id="exposure" type="range"
+          /></label>
+          <div class="row pair">
+            <button
+              id="read-text"
+              type="button"
+              title="Recognise the text on the screen so you can copy it"
+            >
+              Read text…
+            </button>
+          </div>
+          <details class="fine">
+            <summary>
+              Fine-tune <svg class="icon" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <label class="row" title="Remove wavy patterns from filming a pixel grid"
+              ><span>Reduce moiré</span
+              ><input id="reduce-moire" type="checkbox" class="switch" checked
+            /></label>
+            <label class="row" title="Smooth out camera noise"
+              ><span>Denoise</span><input id="denoise" type="checkbox" class="switch" checked
+            /></label>
+            <label class="row" title="Make text crisper"
+              ><span>Sharpen</span><input id="sharpen" type="checkbox" class="switch" checked
+            /></label>
+            <label class="row" title="Add detail when the projector shows the image enlarged"
+              ><span>Super-resolution</span
+              ><input id="super-res" type="checkbox" class="switch" checked
+            /></label>
+            <label class="row" title="Redraw recognized text crisply in the closest installed font"
+              ><span>Sharp text</span><input id="sharp-text" type="checkbox" class="switch"
+            /></label>
+          </details>
+        </section>
+        <p id="info" class="info"></p>
+      </aside>
+    </div>
+
+    <div id="camera-pop" class="pop menu" popover>
+      <fieldset id="camera-list"><legend>Camera</legend></fieldset>
+      <button id="restart" type="button">Restart camera</button>
+    </div>
+
+    <div id="present-pop" class="pop menu" popover>
+      <button
+        id="projector-window"
+        type="button"
+        hidden
+        title="Open the output in a window you can move to the projector"
+      >
+        Projector window
+      </button>
+      <button id="choose-display" type="button" hidden title="Pick which display to present on">
+        Choose display…
+      </button>
+      <label class="row" hidden title="Display to present on"
+        ><span>Present on</span
+        ><select id="display-select"></select
+      ></label>
+    </div>
 
     <dialog id="text-panel" class="text-panel" aria-labelledby="text-title">
       <h2 id="text-title">Text on the screen</h2>
@@ -266,34 +361,7 @@
       </div>
     </dialog>
 
-    <div id="help-camera" class="help-pop" popover>
-      <h3>Camera</h3>
-      <dl>
-        <dt>Start camera</dt>
-        <dd>
-          Asks for camera access and starts the feed. Use a phone or webcam on a stand, aimed at the
-          screen you want to share.
-        </dd>
-        <dt>Camera menu</dt>
-        <dd>Appears when more than one camera is connected.</dd>
-        <dt>Resolution</dt>
-        <dd>
-          The picture size asked of the camera. Smaller is faster and uses less memory; larger shows
-          finer detail. Phones and tablets start at 1080p. If the page is slow or reloads by itself,
-          choose a smaller one.
-        </dd>
-        <dt>Lock exposure &amp; focus</dt>
-        <dd>
-          Stops the camera readjusting every time the slide changes. Only shown if the camera allows
-          it. If it cannot (most phones), a calibration follows the exposure in the desk or wall
-          around the screen, so leave some of it in view.
-        </dd>
-        <dt>Brightness</dt>
-        <dd>Turn it down if white areas of the screen look washed out.</dd>
-      </dl>
-    </div>
-
-    <div id="help-screen" class="help-pop" popover>
+    <div id="help-screen" class="pop help-pop" popover>
       <h3>Finding the screen</h3>
       <dl>
         <dt>Auto-detect</dt>
@@ -326,17 +394,47 @@
       </dl>
     </div>
 
-    <div id="help-image" class="help-pop" popover>
-      <h3>Image clean-up</h3>
+    <div id="help-image" class="pop help-pop" popover>
+      <h3>Image</h3>
       <p>
-        All of these change only what is shown, not the camera. They take graphics power, so on
-        phones and tablets they start turned off. Turning any of them on also turns on Enhance.
+        The clean-up steps change only what is shown, not the camera. They take graphics power, so
+        on phones and tablets they start turned off. Turning any of them on also turns on Enhance.
       </p>
       <dl>
         <dt>Enhance</dt>
         <dd>
           Corrects white balance and contrast so the screen looks like the original, and evens out
           brightness that falls off towards the edges.
+        </dd>
+        <dt>Keep up with the camera</dt>
+        <dd>
+          Watches whether this device draws every picture the camera delivers. If it falls behind
+          for a few seconds, it turns off one clean-up step at a time, slowest first:
+          Super-resolution, Reduce moiré, Denoise, then Sharpen. The last line of this panel says
+          what was turned off. Untick this to keep every step on, even if the picture stutters.
+        </dd>
+        <dt>Resolution</dt>
+        <dd>
+          The picture size asked of the camera. Smaller is faster and uses less memory; larger shows
+          finer detail. Phones and tablets start at 1080p. If the page is slow or reloads by itself,
+          choose a smaller one.
+        </dd>
+        <dt>Lock exposure &amp; focus</dt>
+        <dd>
+          Stops the camera readjusting every time the slide changes. Only shown if the camera allows
+          it. If it cannot (most phones), a calibration follows the exposure in the desk or wall
+          around the screen, so leave some of it in view.
+        </dd>
+        <dt>Brightness</dt>
+        <dd>
+          Turn it down if white areas of the screen look washed out. Only shown if the camera allows
+          it.
+        </dd>
+        <dt>Read text</dt>
+        <dd>
+          Recognises the text in the current picture and opens it in a box where you can copy it.
+          English only. It runs in your browser and nothing is uploaded; the first time it downloads
+          about 3&nbsp;MB, then it works offline.
         </dd>
         <dt>Reduce moiré</dt>
         <dd>Removes the wavy rainbow patterns you get when filming a screen’s pixel grid.</dd>
@@ -350,13 +448,6 @@
           network running on this device adds the detail that plain enlarging would blur. It takes
           over from Sharpen while it is active.
         </dd>
-        <dt>Keep up with the camera</dt>
-        <dd>
-          Watches whether this device draws every picture the camera delivers. If it falls behind
-          for a few seconds, it turns off one clean-up step at a time, slowest first:
-          Super-resolution, Reduce moiré, Denoise, then Sharpen. The line under the camera view says
-          what was turned off. Untick this to keep every step on, even if the picture stutters.
-        </dd>
         <dt>Sharp text</dt>
         <dd>
           Reads the text on the screen and redraws each clearly legible line crisply, in the
@@ -367,9 +458,19 @@
       </dl>
     </div>
 
-    <div id="help-output" class="help-pop" popover>
-      <h3>Showing the output</h3>
+    <div id="help-output" class="pop help-pop" popover>
+      <h3>Using CameraCable</h3>
+      <ol>
+        <li>Put the camera on a stand, aimed at the screen you want to share.</li>
+        <li>Start the camera. The screen is found and outlined by itself.</li>
+        <li>For the best colours and edges, calibrate.</li>
+        <li>Press Present to fill the projector’s screen.</li>
+      </ol>
       <dl>
+        <dt>Adjust</dt>
+        <dd>
+          Settings for finding the screen and for the image, if something does not look right.
+        </dd>
         <dt>Present <kbd>F</kbd></dt>
         <dd>
           Shows the straightened screen full screen. Press <kbd>Esc</kbd> or <kbd>F</kbd> to come
@@ -392,24 +493,6 @@
           projector window go straight to the projector.
         </dd>
       </dl>
-    </div>
-
-    <div id="help-text" class="help-pop" popover>
-      <h3>Read text</h3>
-      <p>
-        Takes the current straightened image, recognises the text in it (OCR) and opens it in a box
-        where you can copy it. Handy for links, code or a quote from a slide.
-      </p>
-      <ul>
-        <li>
-          It runs entirely in your browser and nothing is uploaded. The first time it downloads
-          about 3&nbsp;MB, then works offline.
-        </li>
-        <li>English only. It reads one frame each time you press it, not continuously.</li>
-        <li>
-          Works best when the corners are locked, the text is in focus and <em>Enhance</em> is on.
-        </li>
-      </ul>
     </div>
 
     <script type="module" src="/src/main.ts"></script>

@@ -48,6 +48,11 @@ export class Camera {
     return this.stream?.getVideoTracks()[0] ?? null;
   }
 
+  /** Id of the camera used last, also on earlier visits. */
+  get remembered(): string | undefined {
+    return localStorage.getItem(DEVICE_KEY) ?? undefined;
+  }
+
   /**
    * Start the camera; uses the remembered device unless one is given.
    * Returns null if a newer start or a stop overtook this one.
@@ -56,7 +61,7 @@ export class Camera {
     this.stop();
     const generation = this.generation;
     let stream: MediaStream;
-    const wanted = deviceId ?? localStorage.getItem(DEVICE_KEY) ?? undefined;
+    const wanted = deviceId ?? this.remembered;
     try {
       stream = await navigator.mediaDevices.getUserMedia(buildConstraints(wanted, this.idealWidth));
     } catch (err) {

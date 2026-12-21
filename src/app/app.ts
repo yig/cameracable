@@ -35,9 +35,11 @@ import {
 import { SpeedGovernor } from './speed';
 import type { Profiler } from '../gl/profiler';
 import { CornerEditor } from '../ui/corner-editor';
+import { CalibrationCard } from '../ui/calibration-card';
+import { copyText } from '../ui/copy';
 import { Presenter, pickPresentationScreen } from '../ui/presenter';
 import { ProjectorWindow } from '../ui/projector-window';
-import { byId, showControl } from './dom';
+import { byId, setLabel, showControl } from './dom';
 import { RateMeter, runFrameLoop } from './loop';
 
 /**
@@ -51,7 +53,13 @@ import { RateMeter, runFrameLoop } from './loop';
 export class App {
   private readonly camera: Camera;
   private readonly startButton = byId<HTMLButtonElement>('start');
-  private readonly cameraSelect = byId<HTMLSelectElement>('camera-select');
+  private readonly cameraMenu = byId<HTMLButtonElement>('camera-more');
+  private readonly cameraList = byId<HTMLFieldSetElement>('camera-list');
+  private readonly adjustToggle = byId<HTMLButtonElement>('adjust-toggle');
+  private readonly outputStatus = byId<HTMLSpanElement>('output-status');
+  private readonly calibrationCard = new CalibrationCard(
+    new URL('calibrate.html', location.href).href,
+  );
   private readonly resolution = byId<HTMLSelectElement>('resolution');
   private readonly lockAuto = byId<HTMLInputElement>('lock-auto');
   private readonly exposure = byId<HTMLInputElement>('exposure');
@@ -147,7 +155,7 @@ export class App {
       (n) => this.onTapProgress(n),
     );
     this.presenter = new Presenter(this.outputFrame, (on) => {
-      this.presentButton.textContent = on ? 'Exit full screen' : 'Present';
+      setLabel(this.presentButton, on ? 'Exit full screen' : 'Present');
     });
     this.presentButton.addEventListener('click', () => void this.togglePresent());
     this.pauseButton.addEventListener('click', () => this.togglePause());
@@ -161,12 +169,20 @@ export class App {
     this.projectorButton.addEventListener('click', () => this.toggleProjectorWindow());
     this.chooseDisplayButton.hidden = !Presenter.canChooseDisplay;
     this.chooseDisplayButton.addEventListener('click', () => void this.chooseDisplay());
+    byId('present-more').hidden = this.projectorButton.hidden && this.chooseDisplayButton.hidden;
+    this.adjustToggle.addEventListener('click', () =>
+      this.showAdjust(this.adjustToggle.getAttribute('aria-expanded') !== 'true'),
+    );
+    byId('dismiss').addEventListener('click', () => {
+      if (this.editor.isTapping) this.editor.cancelTapping();
+      this.onTapProgress(-1); // (also clears the message)
+    });
     this.lockButton.addEventListener('click', () => this.toggleLock());
     this.calibrateButton.addEventListener('click', () => this.toggleCalibration());
     this.readTextButton.addEventListener('click', () => void this.readText());
     this.restoreSettings();
     this.resolution.addEventListener('change', () => {
-      if (this.camera.track) void this.startCamera(this.cameraSelect.value || undefined);
+      if (this.camera.track) void this.startCamera();
     });
     for (const toggle of [
       this.superResToggle,
@@ -221,8 +237,9 @@ export class App {
     this.camera.onEnded = () => {
       this.crashMark.stop();
       this.session?.cancel();
+      this.setLive(false);
       this.setMessage(
-        'The camera stopped: it was unplugged, or another app took it. Press Restart camera.',
+        'The camera stopped: it was unplugged, or another app took it. Start the camera again.',
         'error',
       );
     };
@@ -238,7 +255,7 @@ export class App {
     }, 5000);
     byId('close-text').addEventListener('click', () => this.textPanel.close());
     byId('copy-text').addEventListener('click', () => {
-      void navigator.clipboard?.writeText(this.textOutput.value).catch(() => undefined);
+      void copyText(this.textOutput.value);
     });
     this.aspectSelect.replaceChildren(
       ...[
@@ -257,14 +274,22 @@ export class App {
         this.editor.cancelTapping();
         this.onTapProgress(-1);
       } else {
+        this.showAdjust(false); // make room for the camera view
         this.editor.startTapping();
       }
     });
     this.startButton.addEventListener('click', () => void this.startCamera());
-    this.cameraSelect.addEventListener(
-      'change',
-      () => void this.startCamera(this.cameraSelect.value),
-    );
+    const closeMenu = () => byId('camera-pop').hidePopover?.();
+    byId('restart').addEventListener('click', () => {
+      closeMenu();
+      void this.startCamera();
+    });
+    this.cameraList.addEventListener('change', (e) => {
+      closeMenu();
+      void this.startCamera((e.target as HTMLInputElement).value);
+    });
+    // With permission from an earlier visit, the camera can be chosen first.
+    void this.populateCameras().catch(() => undefined);
     this.lockAuto.addEventListener('change', () => void this.applyLock());
     this.exposure.addEventListener('input', () => {
       void this.camera.setExposureCompensation(Number(this.exposure.value)).catch(() => undefined);
@@ -354,7 +379,7 @@ export class App {
       this.frozen = null;
     }
     this.flushDetailWaiters();
-    this.pauseButton.textContent = this.paused ? 'Resume' : 'Pause';
+    setLabel(this.pauseButton, this.paused ? 'Resume' : 'Pause', this.paused ? 'play' : 'pause');
     this.pauseButton.setAttribute('aria-pressed', String(this.paused));
     this.pauseButton.classList.toggle('primary', this.paused);
     // Paused frames are not rendered: do not count them as falling behind.
@@ -484,21 +509,40 @@ export class App {
       this.camera.idealWidth = Number(this.resolution.value);
       const info = await this.camera.start(deviceId);
       if (!info) return; // a newer start took over
-      this.startButton.textContent = 'Restart camera';
+      this.setLive(true);
       await this.populateCameras();
       this.lockAuto.checked = false;
       this.updateTrackInfo(info);
       this.updateAspect();
       this.startRendering();
       byId('camera-hint').hidden = true;
+      byId('output-hint').hidden = true;
       void this.keepAwake.enable();
     } catch (err) {
       this.crashMark.stop();
       this.stopRendering();
+      this.setLive(false);
       this.setMessage(err instanceof Error ? err.message : String(err), 'error');
     } finally {
       this.startButton.disabled = false;
     }
+  }
+
+  /** Before the camera runs, starting it is the main thing to do; afterwards, presenting. */
+  private setLive(live: boolean): void {
+    this.startButton.hidden = live;
+    this.cameraMenu.classList.toggle('live', live);
+    if (live) this.cameraMenu.hidden = false;
+    this.presentButton.classList.toggle('primary', live);
+    // Once enabled they stay so: a frozen or last image can still be shown.
+    if (!live) return;
+    for (const b of [this.calibrateButton, this.pauseButton, this.presentButton])
+      b.disabled = false;
+  }
+
+  private showAdjust(open: boolean): void {
+    byId('adjust').hidden = !open;
+    this.adjustToggle.setAttribute('aria-expanded', String(open));
   }
 
   private startRendering(): void {
@@ -763,12 +807,15 @@ export class App {
         void this.camera.setAutoLocked(false);
       },
       readSharp: () => plainGray(this.renderer),
-      report: (text) => this.setMessage(text),
+      report: (text) => {
+        this.calibrationCard.show(false); // the page was found
+        this.setMessage(text);
+      },
       finish: (outcome) => this.onCalibrated(outcome),
     });
-    this.calibrateButton.textContent = 'Cancel calibration';
-    const url = new URL('calibrate.html', location.href).href;
-    this.setMessage(`On the screen you are sharing, open ${url} and press Start.`);
+    setLabel(this.calibrateButton, 'Cancel');
+    this.setMessage('');
+    this.calibrationCard.show(true);
   }
 
   /** A detection-size frame for the calibration, about ten times a second. */
@@ -784,7 +831,8 @@ export class App {
 
   private onCalibrated(o: CalibrationOutcome): void {
     this.session = null;
-    this.calibrateButton.textContent = 'Calibrate';
+    setLabel(this.calibrateButton, 'Calibrate');
+    this.calibrationCard.show(false);
     if (o.kind === 'not-found') {
       this.setMessage(
         'No blinking screen found. Is the calibration page running and in view of the camera?',
@@ -992,19 +1040,19 @@ export class App {
     if (this.detectAnnounce.textContent !== spoken) this.detectAnnounce.textContent = spoken;
     this.lockButton.textContent = state === 'locked' ? 'Unlock corners' : 'Lock corners';
     if (!this.autoDetect.checked) {
-      this.detectStatus.textContent = this.manual ? '· corners set by hand' : '';
+      this.detectStatus.textContent = this.manual ? 'corners set by hand' : '';
       this.detectStatus.className = 'status';
     } else if (state === 'locked') {
       this.detectStatus.textContent =
         this.refined !== null
-          ? `· screen locked, edges fitted to ${this.refined.toFixed(1)} px`
-          : '· screen locked';
+          ? `screen locked, edges fitted to ${this.refined.toFixed(1)} px`
+          : 'screen locked';
       this.detectStatus.className = 'status found';
     } else if (state === 'tracking') {
-      this.detectStatus.textContent = `· screen found (${Math.round(this.lastConfidence * 100)}%)`;
+      this.detectStatus.textContent = `screen found (${Math.round(this.lastConfidence * 100)}%)`;
       this.detectStatus.className = 'status found';
     } else {
-      this.detectStatus.textContent = '· looking for a screen…';
+      this.detectStatus.textContent = 'looking for a screen…';
       this.detectStatus.className = 'status searching';
     }
   }
@@ -1071,6 +1119,7 @@ export class App {
   }
 
   private showInfo(): void {
+    this.showOutputStatus();
     if (this.paused) {
       this.info.textContent = `${this.trackText} · paused`;
       return;
@@ -1086,19 +1135,40 @@ export class App {
     this.info.textContent = `${this.trackText}${fps ? ` · rendering ${Math.round(fps)} fps` : ''}${sr}${calibrated}${shed}${this.profileText}`;
   }
 
+  /** What the audience sees, in a word or two under the output. */
+  private showOutputStatus(): void {
+    const moved = this.enhancer.calibrated && !this.enhancer.activeMaps;
+    const text = [
+      this.paused ? 'paused' : '',
+      moved ? 'calibration off: the screen moved' : this.enhancer.calibrated ? 'calibrated' : '',
+    ]
+      .filter(Boolean)
+      .join(', ');
+    if (this.outputStatus.textContent === text) return;
+    this.outputStatus.textContent = text;
+    this.outputStatus.className = `status ${this.paused || moved ? 'searching' : 'found'}`;
+  }
+
   private async populateCameras(): Promise<void> {
-    const cameras = await this.camera.list();
-    const current = this.camera.track?.getSettings().deviceId;
-    this.cameraSelect.replaceChildren(
+    // (Without permission yet, cameras have no ids.)
+    const cameras = (await this.camera.list()).filter((c) => c.deviceId);
+    const current = this.camera.track?.getSettings().deviceId ?? this.camera.remembered;
+    this.cameraList.replaceChildren(
+      this.cameraList.querySelector('legend')!,
       ...cameras.map((c) => {
-        const opt = document.createElement('option');
-        opt.value = c.deviceId;
-        opt.textContent = c.label;
-        opt.selected = c.deviceId === current;
-        return opt;
+        const label = document.createElement('label');
+        label.className = 'choice';
+        const radio = document.createElement('input');
+        radio.type = 'radio';
+        radio.name = 'camera';
+        radio.value = c.deviceId;
+        radio.checked = c.deviceId === current;
+        label.append(radio, c.label);
+        return label;
       }),
     );
-    showControl(this.cameraSelect, cameras.length > 1);
+    this.cameraList.hidden = cameras.length === 0;
+    if (!this.cameraMenu.classList.contains('live')) this.cameraMenu.hidden = cameras.length < 2;
   }
 
   private async applyLock(): Promise<void> {

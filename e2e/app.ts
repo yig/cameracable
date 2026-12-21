@@ -13,6 +13,7 @@ export interface Cam {
   auto: boolean;
   shift: number;
   streams: MediaStream[];
+  requests: MediaStreamConstraints[];
   play(): Promise<void>;
   slide(draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void): void;
 }
@@ -48,6 +49,12 @@ export async function openApp(options: BrowserContextOptions = {}, query = ''): 
   pages.push({ page, errors });
   await page.goto(inject('url') + query);
   return page;
+}
+
+/** Open the settings panel and its second level. */
+export async function openAdjust(page: Page): Promise<void> {
+  await page.click('#adjust-toggle');
+  await page.click('.fine summary');
 }
 
 export const text = async (page: Page, id: string) =>

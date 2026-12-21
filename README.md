@@ -25,12 +25,13 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the technical design.
 2. Point the camera at the screen to share. The screen is outlined once it is
    found, and the corners lock when they are steady.
 3. If the outline is wrong, drag the corner handles (a magnifier helps you
-   place them) or press **Tap corners** and tap the four corners.
+   place them) or press **Tap corners** under **Adjust** and tap the four
+   corners.
 4. Press **Present** (or F) for full screen. Double-click or press Esc to exit.
 
 On phones and tablets the app starts light, to stay fast and within their
 memory: a 1080p picture and every enhancement off. Turn on the ones you want
-under **Image**, or pick 4K under **Resolution**. Your choices are remembered.
+under **Adjust**, or pick 4K under **Resolution** there. Your choices are remembered.
 If the page runs out of memory and the browser reloads it, it starts again
 with less turned on, and says so.
 
@@ -48,8 +49,9 @@ than the camera captured it, a small neural network (**Super-resolution**)
 adds the detail plain upscaling would blur.
 
 If the screen is hard to find (other bright things in view, a dark screen),
-press **Calibrate** and open the calibration page it names
-(`calibrate.html`) on the screen you are sharing. That page goes full screen
+press **Calibrate** and open the calibration page it shows
+(`calibrate.html`; there are buttons to copy or share the link) on the screen
+you are sharing. That page goes full screen
 and cycles through white, half-black windows, a grey ramp, colour patches and
 tilted squares. The app locks onto whatever blinks, locks the camera's
 exposure where it can (otherwise it follows it in the desk or wall around the

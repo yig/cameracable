@@ -3,6 +3,7 @@ import {
   CORNERS,
   fill,
   loseContext,
+  openAdjust,
   openApp,
   outputAt,
   text,
@@ -26,6 +27,7 @@ describe('live output', () => {
 
   it('freezes on Pause, and keeps the frozen image when the graphics are lost', async () => {
     const page = await openApp({}, CORNERS);
+    await openAdjust(page);
     await page.click('#enhance'); // plain colours are easier to compare
     await page.click('#start');
     await fill(page, '#ff0000');
@@ -49,6 +51,7 @@ describe('live output', () => {
     const page = await openApp({}, CORNERS);
     await page.click('#start');
     await waitForText(page, 'info', /rendering/);
+    await openAdjust(page);
     await page.click('#denoise');
     await page.keyboard.press('Space'); // presses the checkbox
     expect(await page.isChecked('#denoise')).toBe(true);
@@ -61,8 +64,7 @@ describe('live output', () => {
     const page = await openApp({}, CORNERS);
     await page.evaluate(() => {
       document.getElementById('start')!.click();
-      const r = document.querySelector<HTMLSelectElement>('#camera-select')!;
-      r.dispatchEvent(new Event('change')); // a second start while the first waits
+      document.getElementById('restart')!.click(); // a second start while the first waits
     });
     await waitForText(page, 'info', /rendering/);
     const live = await page.evaluate(
@@ -90,6 +92,7 @@ describe('settings', () => {
     const page = await openApp(phone);
     expect(await page.isChecked('#enhance')).toBe(false);
     expect(await page.inputValue('#resolution')).toBe('1920');
+    await openAdjust(page);
     await page.click('#sharpen');
     await page.reload();
     expect(await page.isChecked('#enhance')).toBe(true);
