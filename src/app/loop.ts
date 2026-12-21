@@ -10,21 +10,35 @@ type VideoWithFrameCallback = HTMLVideoElement & {
  * where available (no wasted renders), otherwise every animation frame.
  * `presented` is the browser's count of camera frames shown so far, where
  * it reports one; frames it skipped while we were busy show up as jumps.
+ * An exception in `onFrame` does not end the loop: the next frame is tried
+ * again, and `onError` is told once `ERRORS_TO_REPORT` frames in a row fail.
  * Returns a function that stops the loop.
  */
 export function runFrameLoop(
   video: HTMLVideoElement,
   onFrame: (presented?: number) => void,
+  onError: (err: unknown) => void = () => undefined,
 ): () => void {
   const v = video as VideoWithFrameCallback;
   let stopped = false;
   let handle = 0;
+  let failures = 0;
+  const run = (presented?: number) => {
+    try {
+      onFrame(presented);
+      failures = 0;
+    } catch (err) {
+      failures++;
+      if (failures === 1) console.error('Frame failed', err);
+      if (failures === ERRORS_TO_REPORT) onError(err);
+    }
+  };
 
   if (typeof v.requestVideoFrameCallback === 'function') {
     const tick = (_now: number, metadata: { presentedFrames?: number }) => {
       if (stopped) return;
-      onFrame(metadata.presentedFrames);
       handle = v.requestVideoFrameCallback!(tick);
+      run(metadata.presentedFrames);
     };
     handle = v.requestVideoFrameCallback(tick);
     return () => {
@@ -35,8 +49,8 @@ export function runFrameLoop(
 
   const tick = () => {
     if (stopped) return;
-    onFrame();
     handle = requestAnimationFrame(tick);
+    run();
   };
   handle = requestAnimationFrame(tick);
   return () => {
@@ -44,6 +58,9 @@ export function runFrameLoop(
     cancelAnimationFrame(handle);
   };
 }
+
+/** This many failed frames in a row are a problem worth telling the user. */
+const ERRORS_TO_REPORT = 3;
 
 /** Frames per second over a sliding window of recent frame times. */
 export class RateMeter {
