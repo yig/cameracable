@@ -141,7 +141,7 @@ describe('CalibrationSession', () => {
     expect(outcomes[0]?.kind).toBe('measured');
   });
 
-  it('reads the squares again if the picture already showed the next pattern', async () => {
+  it('reads the squares again if the blur cannot be measured on a picture', async () => {
     const readSharp = vi.fn().mockReturnValueOnce(blank).mockReturnValue(squares);
     const { session, outcomes } = setup({ readSharp });
     await toMeasure(session);

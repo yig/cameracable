@@ -831,6 +831,7 @@ export class App {
 
   private onCalibrated(o: CalibrationOutcome): void {
     this.session = null;
+    this.renderer?.releaseKept();
     setLabel(this.calibrateButton, 'Calibrate');
     this.calibrationCard.show(false);
     if (o.kind === 'not-found') {
@@ -950,7 +951,7 @@ export class App {
     const frame = renderer.readOutput();
     // Fonts are matched on the image without clean-up steps: its blur is the
     // camera's, which calibration measured the same way.
-    const plain = renderer.readPlain(true);
+    const plain = renderer.readPlain();
     const thumb = renderer.readStats();
     if (!frame || !plain || !thumb) {
       this.sharpTextWanted = true; // try the next frame
@@ -1069,7 +1070,7 @@ export class App {
     if (this.session?.measuring) {
       // Measuring the calibration: every statistics image counts.
       if (stats) this.session.addStats(stats, renderer.aspect, now);
-      renderer.requestStats();
+      if (this.session?.measuring) renderer.requestStats(true);
       return;
     }
     if (stats) {
@@ -1254,7 +1255,7 @@ function fontSummary(lines: StyledLine[]): string {
  * plain straightened image, for measuring blur.
  */
 function plainGray(renderer: Renderer | null): SharpImage | null {
-  const img = renderer?.readPlain(false);
+  const img = renderer?.readKept();
   if (!img) return null;
   const gray = new Float32Array(img.width * img.height);
   for (let p = 0, i = 0; p < gray.length; p++, i += 4) {

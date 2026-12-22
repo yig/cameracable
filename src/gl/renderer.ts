@@ -99,6 +99,8 @@ export class Renderer {
   private readonly statsReader: AsyncReader;
   private statsSize = { width: 0, height: 0, cameraWidth: 0, cameraHeight: 0 };
   private readonly area: Pass;
+  /** The straightened image the statistics were last requested for (`readKept`). */
+  private readonly kept: RenderTarget;
   /** Colour-corrected copy for `readPlain`. */
   private readonly plain: RenderTarget;
   private readonly extremes: Pass;
@@ -146,6 +148,7 @@ export class Renderer {
     this.video = new VideoTexture(gl);
     this.warped = new RenderTarget(gl);
     this.corrected = new RenderTarget(gl);
+    this.kept = new RenderTarget(gl);
     this.plain = new RenderTarget(gl);
     this.sharpened = new RenderTarget(gl);
     this.sharpen = new Pass(gl, sharpenSource, 'sharpen');
@@ -394,9 +397,10 @@ export class Renderer {
    *
    * `requestStats` queues them after `render` without stalling, and
    * `takeStats` returns them once the GPU is done (null until then).
-   * `readStats` waits for them (it stalls the GPU; use it rarely).
+   * `readStats` waits for them (it stalls the GPU; use it rarely). With
+   * `keep`, `readKept` gives the full image they were made from.
    */
-  requestStats(): boolean {
+  requestStats(keep = false): boolean {
     if (this.warped.width === 0 || this.statsReader.pending) return false;
     const width = Math.min(STATS_WIDTH, this.warped.width);
     const height = Math.max(1, Math.round((width * this.warped.height) / this.warped.width));
@@ -431,6 +435,10 @@ export class Renderer {
       },
       { x: 0, y: 3 * height, width: cameraWidth, height: cameraHeight },
     );
+    if (keep) {
+      this.kept.resize(this.warped.width, this.warped.height);
+      this.copy.run(this.kept, (p) => p.texture('uImage', this.warped.texture));
+    }
     this.statsReader.start(this.stats);
     this.statsSize = { width, height, cameraWidth, cameraHeight };
     return true;
@@ -474,14 +482,29 @@ export class Renderer {
   }
 
   /**
-   * The straightened image of the last frame without the clean-up steps:
-   * `corrected` in colour like the output, or just as the camera saw it.
-   * Its blur is the camera's own, whatever the settings. Stalls the GPU.
+   * The straightened image just as the camera saw it, of the frame that
+   * `requestStats(true)` was last called for: by the time statistics arrive,
+   * newer frames may show something else. Its blur is the camera's own,
+   * whatever the settings. Stalls the GPU.
    */
-  readPlain(corrected: boolean): { width: number; height: number; rgba: Uint8Array } | null {
+  readKept(): { width: number; height: number; rgba: Uint8Array } | null {
+    const { width, height } = this.kept;
+    return width <= 1 ? null : { width, height, rgba: this.kept.read() }; // (1×1 once released)
+  }
+
+  /** Free the memory of the kept image. */
+  releaseKept(): void {
+    this.kept.release();
+  }
+
+  /**
+   * The straightened image of the last frame without the clean-up steps, in
+   * colour like the output. Stalls the GPU.
+   */
+  readPlain(): { width: number; height: number; rgba: Uint8Array } | null {
     if (this.warped.width === 0) return null;
     let from = this.warped;
-    if (corrected && this.enhancement.enabled) {
+    if (this.enhancement.enabled) {
       this.plain.resize(this.warped.width, this.warped.height);
       this.correctColor(this.warped, this.plain);
       from = this.plain;
@@ -557,6 +580,7 @@ export class Renderer {
       this.corrected,
       this.sharpened,
       this.plain,
+      this.kept,
       this.stats,
     ]) {
       t.dispose();

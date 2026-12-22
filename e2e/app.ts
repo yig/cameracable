@@ -15,6 +15,7 @@ export interface Cam {
   streams: MediaStream[];
   requests: MediaStreamConstraints[];
   play(): Promise<void>;
+  delaySquares(): void;
   slide(draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void): void;
 }
 declare global {

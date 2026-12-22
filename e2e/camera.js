@@ -44,6 +44,28 @@
     patterns = { list, holdMs: 1000 * m.HOLD_S, start: performance.now() };
     cam.content = 'patterns';
   };
+  /**
+   * A slow GPU: what is read back while the last pattern (the squares) shows
+   * only arrives once the next one does.
+   */
+  cam.delaySquares = () => {
+    const gl = WebGL2RenderingContext.prototype;
+    const { fenceSync, clientWaitSync } = gl;
+    const readyAt = new WeakMap();
+    gl.fenceSync = function (...args) {
+      const fence = fenceSync.apply(this, args);
+      if (fence && patterns) {
+        const cycle = patterns.list.length * patterns.holdMs;
+        const t = (performance.now() - patterns.start) % cycle;
+        if (t >= cycle - patterns.holdMs) readyAt.set(fence, performance.now() + cycle - t + 250);
+      }
+      return fence;
+    };
+    gl.clientWaitSync = function (fence, ...args) {
+      if (performance.now() < (readyAt.get(fence) ?? 0)) return this.TIMEOUT_EXPIRED;
+      return clientWaitSync.call(this, fence, ...args);
+    };
+  };
   cam.slide = (draw) => {
     const { aspect } = SHAPES[cam.shape];
     const c = document.createElement('canvas');

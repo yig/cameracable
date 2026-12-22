@@ -139,7 +139,8 @@ text drawn crisply in a matching installed font:
    compared sharp, bold fonts win, because their wide strokes look like
    blurred thin ones. Regular weights are tried first, bold only for the
    three best families, on the 12 longest lines. Steps 2 to 5 use the image
-   without the clean-up steps (`Renderer.readPlain`), so its blur is the
+   without the clean-up steps (`Renderer.readKept`, the same
+   frame as the statistics, which arrive later), so its blur is the
    camera's own, whatever is switched on (issue #40).
 4. `chooseFonts` gives every line the page's best font unless another is
    clearly better for it (titles); each line's size is then refined a little

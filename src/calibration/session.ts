@@ -42,7 +42,10 @@ export interface CalibrationHost {
    */
   lockCamera(): Promise<{ held: boolean; taken: boolean }>;
   releaseCamera(): void;
-  /** The straightened image at full detail, as the camera saw it. */
+  /**
+   * The straightened image at full detail, as the camera saw it, of the same
+   * frame as the statistics being fed.
+   */
   readSharp(): SharpImage | null;
   /** Progress for the user. */
   report(text: string): void;
@@ -223,9 +226,8 @@ export class CalibrationSession {
   }
 
   /**
-   * Statistics arrive a few frames late, so on a slow device the picture may
-   * already show the next pattern: keep one the blur can be measured on, and
-   * settle for none after a few tries.
+   * Keep a picture the blur can be measured on (one may be caught between two
+   * patterns), and settle for none after a few tries.
    */
   private readSharp(): void {
     const image = this.host.readSharp();

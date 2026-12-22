@@ -9,6 +9,12 @@ describe('calibration cases', () => {
     expect(await calibrate(page, { shape: 'upright' })).toMatch(/camera blur \([\d.]+ px\)/);
   });
 
+  it('measures the blur when readings arrive after the pattern has changed', async () => {
+    const page = await openApp();
+    await page.evaluate(() => window.cam.delaySquares());
+    expect(await calibrate(page, {})).toMatch(/camera blur \([\d.]+ px\)/);
+  });
+
   it('is cancelled by Pause, with a message', async () => {
     const page = await openApp();
     await page.evaluate(() => window.cam.play());
