@@ -307,7 +307,8 @@ reduction, then denoising, then sharpening, one per window so each step's
 effect is seen first. Turned-off steps are named in the last line of the Adjust panel and come
 back when ticked again. The denoising and sharpening shaders read between pixels, so that
 the texture unit averages neighbours for them, with the same result as
-reading every pixel. Opening the app with `?profile` shows the GPU time
+reading every pixel. Camera frames must be copied with a whole-frame `texImage2D`:
+Safari does only that on the GPU. Opening the app with `?profile` shows the time of that copy and the GPU time
 of each pass (timer queries, or with `?profile=finish` wall-clock time with
 a one-pixel read after each pass, for GPUs whose timers read zero).
 

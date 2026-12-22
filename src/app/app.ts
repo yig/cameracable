@@ -614,7 +614,7 @@ export class App {
         this.profiler.endFrame();
         if (now - this.lastProfile > 2000) {
           this.lastProfile = now;
-          this.profileText = ` · ${this.profiler.report()}`;
+          this.profileText = ` · camera copy ${renderer.copyMs.toFixed(1)} ms · ${this.profiler.report()}`;
         }
       }
       // Reading text and calibrating slow things down for a while; that is

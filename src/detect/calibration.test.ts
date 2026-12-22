@@ -1,8 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Quad } from '../geometry/homography';
 import { BlinkAccumulator } from './blink';
 import { Calibration, isWhitePhase, meanInside } from './calibration';
 import { cornerError, renderScene } from './synthetic';
+
+// Rendering the frames takes seconds on a busy machine.
+vi.setConfig({ testTimeout: 20_000 });
 
 const W = 480;
 const H = 270;

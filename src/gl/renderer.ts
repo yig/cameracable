@@ -183,6 +183,11 @@ export class Renderer {
     return new Profiler(this.gl, wallClock);
   }
 
+  /** Time the page spends copying a camera frame to the GPU, ms. */
+  get copyMs(): number {
+    return this.video.copyMs;
+  }
+
   get isContextLost(): boolean {
     return this.gl.isContextLost();
   }

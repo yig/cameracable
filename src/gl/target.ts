@@ -104,6 +104,8 @@ export class VideoTexture {
   readonly texture: WebGLTexture;
   width = 0;
   height = 0;
+  /** How long handing over a frame keeps the page busy, ms (running average). */
+  copyMs = 0;
 
   constructor(private readonly gl: WebGL2RenderingContext) {
     this.texture = createTexture(gl);
@@ -114,13 +116,13 @@ export class VideoTexture {
     if (video.readyState < video.HAVE_CURRENT_DATA || video.videoWidth === 0) return false;
     const gl = this.gl;
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
-    if (video.videoWidth !== this.width || video.videoHeight !== this.height) {
-      this.width = video.videoWidth;
-      this.height = video.videoHeight;
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, video);
-    } else {
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, video);
-    }
+    this.width = video.videoWidth;
+    this.height = video.videoHeight;
+    // Not texSubImage2D, even at the same size: Safari copies video on the GPU
+    // only for this exact call, and otherwise converts each frame on the CPU.
+    const start = performance.now();
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+    this.copyMs += 0.1 * (performance.now() - start - this.copyMs);
     return true;
   }
 
