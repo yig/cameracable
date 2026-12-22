@@ -23,11 +23,12 @@ describe('buildConstraints', () => {
   });
 
   it('asks for 60 frames a second up to 1080p', () => {
-    const rate = (w?: number) =>
-      (buildConstraints(undefined, w).video as MediaTrackConstraints).frameRate;
+    const rate = (w?: number, fps?: number) =>
+      (buildConstraints(undefined, w, fps).video as MediaTrackConstraints).frameRate;
     expect(rate(1280)).toEqual({ ideal: 60 });
     expect(rate(1920)).toEqual({ ideal: 60 });
     expect(rate()).toEqual({ ideal: 30 });
+    expect(rate(1920, 30)).toEqual({ ideal: 30 });
   });
 
   it('uses the exact device when one is chosen', () => {

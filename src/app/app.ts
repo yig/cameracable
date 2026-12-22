@@ -61,6 +61,7 @@ export class App {
     new URL('calibrate.html', location.href).href,
   );
   private readonly resolution = byId<HTMLSelectElement>('resolution');
+  private readonly frameRate = byId<HTMLSelectElement>('frame-rate');
   private readonly lockAuto = byId<HTMLInputElement>('lock-auto');
   private readonly exposure = byId<HTMLInputElement>('exposure');
   private readonly info = byId<HTMLSpanElement>('info');
@@ -183,9 +184,12 @@ export class App {
     this.calibrateButton.addEventListener('click', () => this.toggleCalibration());
     this.readTextButton.addEventListener('click', () => void this.readText());
     this.restoreSettings();
-    this.resolution.addEventListener('change', () => {
-      if (this.camera.track) void this.startCamera();
-    });
+    for (const select of [this.resolution, this.frameRate]) {
+      select.addEventListener('change', () => {
+        // (Also while it is still starting with the previous choice.)
+        if (this.camera.active) void this.startCamera();
+      });
+    }
     for (const toggle of [
       this.superResToggle,
       this.sharpenToggle,
@@ -233,6 +237,7 @@ export class App {
       this.denoiseToggle,
       this.keepUpToggle,
       this.resolution,
+      this.frameRate,
     ]) {
       control.addEventListener('change', () => saveSettings(browserStore(), this.settings()));
     }
@@ -404,6 +409,7 @@ export class App {
       superRes: this.superResToggle.checked,
       keepUp: this.keepUpToggle.checked,
       resolution: this.resolution.value,
+      frameRate: this.frameRate.value,
     };
   }
 
@@ -426,6 +432,7 @@ export class App {
     this.superResToggle.checked = s.superRes;
     this.keepUpToggle.checked = s.keepUp;
     this.resolution.value = s.resolution;
+    this.frameRate.value = s.frameRate;
   }
 
   /** Shortcuts: F full screen, P/Space pause, L lock, D detection overlay, Esc cancel tapping. */
@@ -509,6 +516,7 @@ export class App {
     this.dropCalibration();
     try {
       this.camera.idealWidth = Number(this.resolution.value);
+      this.camera.idealFps = Number(this.frameRate.value);
       const info = await this.camera.start(deviceId);
       if (!info) return; // a newer start took over
       this.setLive(true);

@@ -13,6 +13,8 @@ export interface Settings {
   keepUp: boolean;
   /** Picture width asked of the camera. */
   resolution: string;
+  /** Pictures a second asked of the camera. */
+  frameRate: string;
 }
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -29,6 +31,7 @@ export function browserStore(): Store {
 const SETTINGS_KEY = 'cameracable.settings';
 const RUNNING_KEY = 'cameracable.running';
 export const RESOLUTIONS = ['3840', '1920', '1280'];
+const FRAME_RATES = ['60', '30'];
 
 /** Everything on for laptops; a smaller picture and nothing on for phones. */
 export function defaultSettings(handheld: boolean): Settings {
@@ -41,6 +44,7 @@ export function defaultSettings(handheld: boolean): Settings {
     superRes: on,
     keepUp: true,
     resolution: handheld ? '1920' : '3840',
+    frameRate: '60',
   };
 }
 
@@ -54,6 +58,9 @@ export function loadSettings(store: Store, defaults: Settings): Settings {
     }
     if (saved.resolution && RESOLUTIONS.includes(saved.resolution)) {
       out.resolution = saved.resolution;
+    }
+    if (saved.frameRate && FRAME_RATES.includes(saved.frameRate)) {
+      out.frameRate = saved.frameRate;
     }
   } catch {
     // Keep the defaults.

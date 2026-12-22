@@ -295,7 +295,7 @@ an image is drawn smaller than it is (`RenderTarget.useMipmaps`), and passes
 that would only copy are skipped.
 
 **Frame rate** (issues #33, #61). The camera is asked for 60 frames a second
-up to 1080p, and for 30 at 4K: asked for 4K at 60, browsers may trade the size
+up to 1080p (or 30, with the **Frame rate** menu), and for 30 at 4K: asked for 4K at 60, browsers may trade the size
 for speed. A camera that has no 4K is asked for 60 once it is open
 (`fasterConstraints`). Rendering runs once per camera frame
 (`requestVideoFrameCallback`), which also reports how many camera frames

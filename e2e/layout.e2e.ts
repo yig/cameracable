@@ -83,6 +83,20 @@ describe('controls', () => {
     expect(await page.isVisible('#start')).toBe(false);
   });
 
+  it('asks the camera for 30 fps when chosen, and remembers it', async () => {
+    const page = await openApp();
+    await page.click('#start');
+    await waitForText(page, 'info', /rendering/);
+    await openAdjust(page);
+    await page.selectOption('#resolution', '1920');
+    const asked = () => page.evaluate(() => JSON.stringify(window.cam.requests.at(-1)));
+    await expect.poll(asked).toContain('"frameRate":{"ideal":60}');
+    await page.selectOption('#frame-rate', '30');
+    await expect.poll(asked).toContain('"frameRate":{"ideal":30}');
+    await page.reload();
+    expect(await page.inputValue('#frame-rate')).toBe('30');
+  });
+
   it('makes room for tapping corners, and Dismiss cancels it', async () => {
     const page = await openApp();
     await page.click('#start');

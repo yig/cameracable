@@ -301,6 +301,13 @@
               <option value="1280">720p</option>
             </select></label
           >
+          <label class="row" title="How many pictures a second to ask of the camera"
+            ><span>Frame rate</span>
+            <select id="frame-rate">
+              <option value="60" selected>Up to 60 fps</option>
+              <option value="30">30 fps</option>
+            </select></label
+          >
           <label class="row" hidden title="Stop the camera readjusting as the slide changes"
             ><span>Lock exposure &amp; focus</span
             ><input id="lock-auto" type="checkbox" class="switch"
@@ -436,8 +443,14 @@
         <dt>Resolution</dt>
         <dd>
           The picture size asked of the camera. 4K shows the finest detail. 1080p and 720p use less
-          memory and run at up to 60 frames a second if the camera can. Phones and tablets start at
-          1080p. If the page is slow or reloads by itself, choose a smaller one.
+          memory and can run at 60 frames a second. Phones and tablets start at 1080p. If the page
+          is slow or reloads by itself, choose a smaller one.
+        </dd>
+        <dt>Frame rate</dt>
+        <dd>
+          Up to 60 fps looks smoothest, if the camera can do it; 4K usually stays at 30. Choose 30
+          fps if the picture is noisy in a dark room, as the camera then has more time to gather
+          light, or if the phone gets warm.
         </dd>
         <dt>Lock exposure &amp; focus</dt>
         <dd>

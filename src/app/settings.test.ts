@@ -13,10 +13,10 @@ function memory() {
 describe('settings', () => {
   it('remembers choices and ignores damaged ones', () => {
     const store = memory();
-    const s = { ...defaultSettings(true), enhance: true, resolution: '1280' };
+    const s = { ...defaultSettings(true), enhance: true, resolution: '1280', frameRate: '30' };
     saveSettings(store, s);
     expect(loadSettings(store, defaultSettings(true))).toEqual(s);
-    store.setItem('cameracable.settings', '{"enhance":"yes","resolution":"99"}');
+    store.setItem('cameracable.settings', '{"enhance":"yes","resolution":"99","frameRate":"7"}');
     expect(loadSettings(store, defaultSettings(true))).toEqual(defaultSettings(true));
     store.setItem('cameracable.settings', 'not json');
     expect(loadSettings(store, defaultSettings(false))).toEqual(defaultSettings(false));

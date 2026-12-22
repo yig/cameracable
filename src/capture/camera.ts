@@ -34,8 +34,12 @@ export class Camera {
   private stream: MediaStream | null = null;
   /** Picture width to ask the camera for, pixels (used by the next `start`). */
   idealWidth = 3840;
+  /** Pictures a second to ask for, 30 or 60 (used by the next `start`). */
+  idealFps = 60;
   /** Called when the camera stops by itself (unplugged, taken by a call…). */
   onEnded: () => void = () => undefined;
+  /** The `generation` being opened, while it is. */
+  private opening = -1;
   /** Counts starts and stops, so a stream that arrives too late is dropped. */
   private generation = 0;
 
@@ -47,6 +51,11 @@ export class Camera {
 
   get track(): MediaStreamTrack | null {
     return this.stream?.getVideoTracks()[0] ?? null;
+  }
+
+  /** Running, or about to be. */
+  get active(): boolean {
+    return this.stream !== null || this.opening === this.generation;
   }
 
   /** Id of the camera used last, also on earlier visits. */
@@ -61,12 +70,16 @@ export class Camera {
   async start(deviceId?: string): Promise<TrackInfo | null> {
     this.stop();
     const generation = this.generation;
+    this.opening = generation;
     let stream: MediaStream;
     const wanted = deviceId ?? this.remembered;
     try {
-      stream = await navigator.mediaDevices.getUserMedia(buildConstraints(wanted, this.idealWidth));
+      stream = await navigator.mediaDevices.getUserMedia(
+        buildConstraints(wanted, this.idealWidth, this.idealFps),
+      );
     } catch (err) {
       if (generation !== this.generation) return null;
+      this.opening = -1;
       // A remembered camera may have been unplugged: fall back to any camera.
       if (
         wanted &&
@@ -83,6 +96,7 @@ export class Camera {
       return null;
     }
     this.stream = stream;
+    this.opening = -1;
     this.track?.addEventListener('ended', () => {
       if (this.stream === stream) this.onEnded();
     });
@@ -94,7 +108,7 @@ export class Camera {
       this.capabilities().frameRate?.max,
     );
     // (At 1080p and less the first request asked for it already.)
-    if (faster && this.idealWidth > 1920) {
+    if (faster && this.idealWidth > 1920 && this.idealFps > 30) {
       await this.track?.applyConstraints(faster).catch(() => undefined);
       if (generation !== this.generation) return null;
     }

@@ -5,19 +5,22 @@
 
 /** Widest picture to ask 60 frames a second of. */
 const FAST_WIDTH = 1920;
-const FAST_FPS = 60;
 
 /**
  * Ask for a 16:9 picture near `width` pixels wide (4K by default), rear camera
- * first; up to 1080p at 60 frames a second. Browsers weigh size against
+ * first; up to 1080p at `fps` frames a second, above at 30. Browsers weigh size against
  * speed: asked for 4K at 60, a camera with 1080p30 and 720p60 would give 720p
  * (see `fasterConstraints` for those).
  */
-export function buildConstraints(deviceId?: string, width = 3840): MediaStreamConstraints {
+export function buildConstraints(
+  deviceId?: string,
+  width = 3840,
+  fps = 60,
+): MediaStreamConstraints {
   const video: MediaTrackConstraints = {
     width: { ideal: width },
     height: { ideal: Math.round((width * 9) / 16) },
-    frameRate: { ideal: width <= FAST_WIDTH ? FAST_FPS : 30 },
+    frameRate: { ideal: width <= FAST_WIDTH ? fps : 30 },
   };
   if (deviceId) {
     video.deviceId = { exact: deviceId };
@@ -43,7 +46,7 @@ export function fasterConstraints(
   return {
     width: { ideal: long },
     height: { ideal: Math.min(width, height) },
-    frameRate: { ideal: FAST_FPS },
+    frameRate: { ideal: 60 },
   };
 }
 
