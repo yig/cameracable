@@ -1,33 +1,12 @@
-/* Colours and type. */
+@import './theme.css';
 
 :root {
-  color-scheme: dark;
-  --bg: #0c0d10;
-  --surface: #15171b;
-  --surface-2: #1c1f25;
-  --surface-3: #282c34;
-  --border: #262a31;
-  --border-strong: #3a3f49;
-  --text: #eceef2;
-  --muted: #979da9;
-  --accent: #4f7cff;
-  --accent-hover: #6a91ff;
-  --accent-soft: rgb(79 124 255 / 0.14);
-  --ok: #5ccf7a;
-  --warn: #e3b55a;
-  --error: #f08a9b;
-  --radius: 0.75rem;
   --gap: 0.75rem;
   --left: max(var(--gap), env(safe-area-inset-left));
   --right: max(var(--gap), env(safe-area-inset-right));
-  font-family:
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    Roboto,
-    sans-serif;
+  --radius: 0.3rem;
   font-size: 15px;
-  background: var(--bg);
+  background: var(--case);
   color: var(--text);
   accent-color: var(--accent);
   -webkit-text-size-adjust: 100%;
@@ -53,14 +32,11 @@
 }
 
 kbd {
-  font:
-    0.85em ui-monospace,
-    monospace;
-  padding: 0.05em 0.35em;
-  border: 1px solid var(--border-strong);
-  border-bottom-width: 2px;
-  border-radius: 0.25rem;
-  background: var(--surface-3);
+  font: inherit;
+  padding: 0 0.3em;
+  border-radius: 0.15rem;
+  background: var(--key);
+  color: var(--key-text);
 }
 
 /*
@@ -71,6 +47,9 @@ kbd {
 
 body {
   margin: 0;
+  /* (VT323 is small for its size.) */
+  font-size: 1.35rem;
+  line-height: 1.1;
   box-sizing: border-box;
   height: 100vh;
   height: 100dvh;
@@ -86,12 +65,6 @@ body {
   align-items: center;
   gap: 0.55rem;
   padding: 0.5rem 0.75rem 0.5rem var(--left);
-  font-size: 1.1rem;
-  letter-spacing: 0.01em;
-}
-
-.brand img {
-  border-radius: 0.4rem;
 }
 
 .extras {
@@ -140,60 +113,25 @@ body {
   padding: 0.25rem var(--right) max(0.75rem, env(safe-area-inset-bottom)) 0;
 }
 
-/* Buttons. */
-
-button,
-select {
-  font: inherit;
-  color: inherit;
-  background: var(--surface-3);
-  border: 1px solid transparent;
-  border-radius: 0.55rem;
-  min-height: 2.3rem;
-  padding: 0.3rem 0.8rem;
-  cursor: pointer;
-  transition: background-color 0.12s;
-}
-
-button:hover,
-select:hover {
-  background: #333842;
-}
-
-button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-:is(button, select, input, textarea, a, summary):focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-button.primary {
-  background: var(--accent);
-  color: #fff;
-}
-
-button.primary:hover {
-  background: var(--accent-hover);
-}
+/* Buttons (their look is in theme.css). */
 
 button.quiet {
   background: none;
-  color: var(--muted);
+  box-shadow: none;
+  color: inherit;
   padding: 0.3rem;
 }
 
+button.quiet:hover:enabled {
+  background: rgb(255 255 255 / 0.12);
+}
+
 .icon {
-  width: 1.25rem;
-  height: 1.25rem;
+  width: 1.3rem;
+  height: 1.3rem;
   flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  fill: currentColor;
+  shape-rendering: crispEdges;
 }
 
 .tool,
@@ -202,20 +140,16 @@ button.quiet {
   align-items: center;
   justify-content: center;
   gap: 0.45rem;
-  font-weight: 500;
   white-space: nowrap;
 }
 
 .tool {
-  min-height: 2.6rem;
-  background: var(--surface-2);
+  min-height: 2.5rem;
 }
 
 .icon:has(> use[href='#i-chevron']) {
-  width: 0.95rem;
-  height: 0.95rem;
-  opacity: 0.7;
-  transition: rotate 0.15s;
+  width: 0.9rem;
+  height: 0.9rem;
 }
 
 [aria-expanded='true'] .icon:has(> use[href='#i-chevron']),
@@ -223,15 +157,10 @@ button.quiet {
   rotate: 180deg;
 }
 
-.tool[aria-expanded='true'] {
-  background: var(--accent-soft);
-  color: #b9caff;
-}
-
 /* A button and the menu or panel that belongs to it. */
 .split {
   display: flex;
-  gap: 1px;
+  gap: 2px;
 }
 
 .split > .tool:not(:last-child, :has(+ [hidden])) {
@@ -258,8 +187,9 @@ button.quiet {
 .settings {
   padding: 0.35rem 0.9rem 0.6rem;
   margin-bottom: 0.6rem;
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: var(--panel);
+  border: 1px solid;
+  border-color: var(--edge-light) var(--edge-dark) var(--edge-dark) var(--edge-light);
   border-radius: var(--radius);
 }
 
@@ -270,8 +200,10 @@ button.quiet {
 }
 
 .settings h2 {
-  margin: 0.3rem 0;
-  font-size: 0.95rem;
+  margin: 0.4rem 0;
+  font:
+    0.75rem/1 'Press Start 2P',
+    monospace;
 }
 
 .row {
@@ -287,7 +219,7 @@ label.row {
 }
 
 .settings .row + .row {
-  border-top: 1px solid var(--border);
+  border-top: 1px solid rgb(from var(--edge-dark) r g b / 0.6);
 }
 
 .row select,
@@ -306,36 +238,37 @@ label.row {
   white-space: nowrap;
 }
 
+/* A rocker: the red side shows when it is on. */
 .switch {
   appearance: none;
   flex: none;
   position: relative;
-  width: 2.5rem;
-  height: 1.5rem;
+  width: 2.7rem;
+  height: 1.4rem;
   margin: 0;
-  border-radius: 1rem;
-  background: #454b57;
+  border-radius: 0.2rem;
+  background: #2a251f;
+  box-shadow: inset 0 0 0 2px #14110e;
   cursor: pointer;
-  transition: background-color 0.15s;
 }
 
 .switch::after {
   content: '';
   position: absolute;
-  inset: 0.15rem auto auto 0.15rem;
-  width: 1.2rem;
-  height: 1.2rem;
-  border-radius: 50%;
-  background: #fff;
-  transition: translate 0.15s;
+  inset: 3px auto 3px 3px;
+  width: calc(50% - 3px);
+  border-radius: 0.1rem;
+  background: #8d8271;
+  box-shadow: inset 0 2px 0 rgb(255 255 255 / 0.25);
 }
 
 .switch:checked {
-  background: var(--accent);
+  background: linear-gradient(90deg, #ff5a36 50%, #2a251f 50%);
 }
 
 .switch:checked::after {
-  translate: 1rem;
+  left: 50%;
+  background: #eee3cb;
 }
 
 .fine summary {
@@ -354,8 +287,7 @@ label.row {
 
 .info {
   color: var(--muted);
-  font-size: 0.85rem;
-  font-variant-numeric: tabular-nums;
+  font-size: 1.2rem;
 }
 
 .adjust > .info {
@@ -372,7 +304,9 @@ label.row {
 .notice,
 .card {
   border-radius: var(--radius);
-  background: var(--accent-soft);
+  background: var(--tube);
+  box-shadow: inset 0 0 0 2px var(--bezel);
+  color: var(--phosphor);
 }
 
 .notice {
@@ -385,6 +319,7 @@ label.row {
 
 /* (Not display: none, or screen readers would miss the next message.) */
 .notice:has(> .message:empty) {
+  box-shadow: none;
   margin: 0;
   padding: 0;
 }
@@ -398,15 +333,10 @@ label.row {
   margin: 0;
   max-height: 25vh;
   overflow-y: auto;
-  line-height: 1.35;
 }
 
 .message.error {
-  color: var(--error);
-}
-
-.notice:has(> .error) {
-  background: rgb(240 138 155 / 0.1);
+  color: var(--alarm);
 }
 
 .card {
@@ -420,19 +350,14 @@ label.row {
 
 .card em {
   font-style: normal;
-  font-weight: 600;
-}
-
-.card .note {
-  color: var(--muted);
-  font-size: 0.9em;
+  color: var(--amber);
 }
 
 .link-row {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
-  margin: 0.45rem 0;
+  margin: 0.45rem 0 0.6rem;
 }
 
 .link-row a {
@@ -443,51 +368,20 @@ label.row {
   white-space: nowrap;
   scrollbar-width: none;
   padding: 0.5rem 0.7rem;
-  background: var(--bg);
-  border: 1px solid var(--border-strong);
-  border-radius: 0.55rem;
-  color: #a9beff;
+  border: 1px solid;
+  color: var(--amber);
   text-decoration: none;
   user-select: all;
-}
-
-.pulse {
-  display: inline-block;
-  width: 0.55rem;
-  height: 0.55rem;
-  margin-right: 0.5rem;
-  border-radius: 50%;
-  background: var(--accent);
-  animation: pulse 1.4s ease-in-out infinite;
-}
-
-@keyframes pulse {
-  50% {
-    opacity: 0.25;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  ::after {
-    animation: none !important;
-    transition: none !important;
-  }
 }
 
 /* Help and menus that open over the page. */
 
 button.help {
-  width: 1.75rem;
-  height: 1.75rem;
+  width: 1.8rem;
+  height: 1.7rem;
   min-height: 0;
   padding: 0;
-  border-radius: 50%;
-  font-size: 0.85rem;
-  font-weight: 600;
   line-height: 1;
-  color: var(--muted);
-  background: var(--surface-2);
 }
 
 .pop {
@@ -497,12 +391,11 @@ button.help {
   box-sizing: border-box;
   overflow: auto;
   padding: 0.9rem 1.1rem;
-  background: var(--surface-2);
+  background: var(--panel);
   color: var(--text);
-  border: 1px solid var(--border-strong);
+  border: 2px solid var(--bezel);
   border-radius: var(--radius);
-  box-shadow: 0 12px 32px rgb(0 0 0 / 0.55);
-  line-height: 1.45;
+  box-shadow: 0.35rem 0.35rem 0 rgb(0 0 0 / 0.45);
 }
 
 .menu {
@@ -527,7 +420,6 @@ button.help {
 .menu legend {
   padding: 0 0.3rem 0.2rem;
   color: var(--muted);
-  font-size: 0.9em;
 }
 
 .menu .choice {
@@ -536,25 +428,23 @@ button.help {
   gap: 0.6rem;
   min-height: 2.6rem;
   padding: 0 0.5rem;
-  border-radius: 0.5rem;
   cursor: pointer;
 }
 
 .menu .choice:is(:hover, :has(:checked)) {
-  background: var(--accent-soft);
+  background: var(--key);
+  color: var(--key-text);
 }
 
 .menu .choice input {
   margin: 0;
 }
 
-.help-pop {
-  font-size: 0.92rem;
-}
-
 .help-pop h3 {
-  margin: 0 0 0.5rem;
-  font-size: 1rem;
+  margin: 0.2rem 0 0.8rem;
+  font:
+    0.8rem/1.3 'Press Start 2P',
+    monospace;
 }
 
 .help-pop :is(p, ul, ol) {
@@ -570,13 +460,12 @@ button.help {
 }
 
 .help-pop dt {
-  font-weight: 600;
-  margin-top: 0.6rem;
+  color: var(--accent);
+  margin-top: 0.7rem;
 }
 
 .help-pop dd {
-  margin: 0.15rem 0 0;
-  color: #c3c6cd;
+  margin: 0;
 }
 
 @supports not selector(:popover-open) {
@@ -606,7 +495,7 @@ button.help {
   justify-content: space-between;
   gap: 1rem;
   padding: 0.4rem 0;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--edge-dark);
 }
 
 .ok {
@@ -614,19 +503,22 @@ button.help {
 }
 
 .missing {
-  color: var(--error);
+  color: var(--accent);
 }
 
 /*
  * The two views, side by side or stacked, whichever suits the space. Frames
  * have the shape of their content (--ratio, set from JS) so overlays line
- * up, as large as fits their half with the caption.
+ * up, as large as fits their half with the caption and the bezel (a shadow, so
+ * that it does not shift the overlays).
  */
 
 .views {
-  --caption: 1.6rem;
-  --w: 100cqw;
-  --h: calc((100cqh - 0.4rem) / 2 - var(--caption));
+  --rim: 0.6rem;
+  --caption: calc(1.4rem + var(--rim));
+  --around: calc(var(--caption) + var(--rim) + 2px);
+  --w: calc(100cqw - 2 * var(--rim));
+  --h: calc((100cqh - 0.4rem) / 2 - var(--around));
   height: 100%;
   display: grid;
   gap: 0.4rem var(--gap);
@@ -635,14 +527,15 @@ button.help {
 
 @container (min-aspect-ratio: 4/3) {
   .views {
-    --w: calc((100cqw - var(--gap)) / 2);
-    --h: calc(100cqh - var(--caption));
+    --w: calc((100cqw - var(--gap)) / 2 - 2 * var(--rim));
+    --h: calc(100cqh - var(--around));
     grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr);
   }
 }
 
 .view {
   margin: 0;
+  padding-top: calc(var(--rim) + 2px);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -653,12 +546,13 @@ button.help {
   box-sizing: border-box;
   height: var(--caption);
   max-width: 100%;
-  padding-top: 0.25rem;
+  padding-top: calc(var(--rim) + 0.1rem);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: 1.2rem;
+  line-height: 1.3rem;
 }
 
 .frame {
@@ -668,8 +562,12 @@ button.help {
   position: relative;
   width: min(var(--w), calc(var(--h) * (var(--ratio))));
   aspect-ratio: var(--ratio);
-  background: var(--surface);
-  border-radius: 0.6rem;
+  background: #000;
+  border-radius: 0.25rem;
+  box-shadow:
+    0 0 0 var(--rim) var(--bezel),
+    0 -1px 0 calc(var(--rim) + 1px) var(--edge-dark),
+    0 1px 0 calc(var(--rim) + 1px) var(--edge-light);
 }
 
 .frame > :is(video, canvas, svg) {
@@ -680,26 +578,24 @@ button.help {
   border-radius: inherit;
 }
 
+/* Before there is a picture: a prompt on a green screen. */
 .frame-hint {
   position: absolute;
   inset: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 0.25rem;
-  padding: 0 10%;
-  text-align: center;
-  color: var(--muted);
-  line-height: 1.4;
+  padding: 6% 7%;
+  overflow: hidden;
+  border-radius: inherit;
+  background:
+    repeating-linear-gradient(transparent 0 2px, rgb(0 0 0 / 0.35) 2px 3px),
+    radial-gradient(#12301b, var(--tube) 85%);
+  color: var(--phosphor);
+  text-shadow: 0 0 0.5em rgb(102 240 144 / 0.5);
+  text-transform: uppercase;
   pointer-events: none;
 }
 
 .frame-hint p {
-  margin: 0;
-}
-
-.frame-hint strong {
-  color: var(--text);
+  margin: 0 0 0.3em;
 }
 
 #quad-outline {
@@ -749,6 +645,8 @@ button.help {
   border-radius: 50%;
   border: 2px solid rgb(80 160 255);
   background: rgb(80 160 255 / 0.25);
+  box-shadow: none;
+  translate: none;
   cursor: grab;
   touch-action: none;
   z-index: 2;
@@ -796,6 +694,7 @@ button.help {
   aspect-ratio: auto !important;
   background: #000;
   border-radius: 0;
+  box-shadow: none;
 }
 
 /* A note shown briefly over the output while presenting. */
@@ -811,7 +710,6 @@ button.help {
   background: rgb(0 0 0 / 75%);
   color: #fff;
   border-radius: 0.5rem;
-  font-size: 0.9rem;
   text-align: center;
   pointer-events: none;
 }
@@ -846,9 +744,9 @@ button.help {
   box-sizing: border-box;
   width: min(44rem, calc(100vw - 2rem));
   padding: 1.25rem;
-  background: var(--surface-2);
+  background: var(--panel);
   color: var(--text);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--edge-dark);
   border-radius: calc(var(--radius) * 1.5);
   box-shadow: 0 20px 48px rgb(0 0 0 / 0.6);
 }
@@ -875,9 +773,9 @@ button.help {
   font:
     14px/1.45 ui-monospace,
     monospace;
-  background: var(--surface);
+  background: var(--panel);
   color: var(--text);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--edge-dark);
   border-radius: 0.4rem;
   padding: 0.7rem;
 }
@@ -920,7 +818,7 @@ button.help {
     gap: 0.6rem;
     align-content: start;
     padding: 0.5rem var(--right) 0.6rem var(--left);
-    border-top: 1px solid var(--border);
+    border-top: 1px solid var(--edge-dark);
   }
 
   .settings {
@@ -929,14 +827,20 @@ button.help {
 
   .bar {
     justify-content: space-between;
-    gap: 0.25rem;
-    padding: 0.4rem var(--right) max(0.4rem, env(safe-area-inset-bottom)) var(--left);
-    background: var(--surface);
-    border-top: 1px solid var(--border);
+    gap: 0.3rem;
+    padding: 0.4rem var(--right) max(0.6rem, env(safe-area-inset-bottom)) var(--left);
+    background: var(--panel);
+    border-top: 1px solid var(--edge-dark);
   }
 
   .spacer {
     display: none;
+  }
+}
+
+@media (max-width: 62rem) {
+  .views {
+    --rim: 0.4rem;
   }
 }
 
@@ -951,8 +855,9 @@ button.help {
     flex-direction: column;
     gap: 0.15rem;
     min-height: 3.1rem;
-    padding: 0.35rem 0.2rem;
-    font-size: 0.75rem;
+    padding: 0.35rem 0.25rem;
+    font-size: 1.1rem;
+    line-height: 1;
   }
 
   :is(#adjust-toggle, #camera-more.live) .label ~ .icon {
@@ -969,13 +874,13 @@ button.help {
 
   .tool {
     padding-inline: 0.1rem;
-    font-size: 0.7rem;
+    font-size: 1rem;
   }
 }
 
 /* A phone on its side: every pixel of height counts. */
 @media (orientation: landscape) and (max-width: 62rem) {
-  .brand strong {
+  .brand :is(.name, .stripe) {
     display: none;
   }
 
@@ -993,7 +898,7 @@ button.help {
 
   .tool {
     padding-inline: 0.4rem;
-    font-size: 0.9rem;
+    font-size: 1.25rem;
   }
 
   .more:not(.live) {

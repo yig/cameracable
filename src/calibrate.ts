@@ -3,6 +3,7 @@
  * patterns (src/calibration/patterns.ts) in a loop, full screen, for the
  * projector device to find the screen and measure the camera.
  */
+import './theme.css';
 import { byId } from './app/dom';
 import { HOLD_S, phases } from './calibration/patterns';
 import { KeepAwake } from './platform/wake-lock';

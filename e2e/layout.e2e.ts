@@ -22,6 +22,9 @@ const outside = (page: Page) =>
     if (root.scrollWidth > innerWidth) bad.push(`page ${root.scrollWidth} wide`);
     const bar = document.getElementById('bar')!;
     if (bar.scrollWidth > bar.clientWidth) bad.push('controls too wide');
+    for (const hint of document.querySelectorAll('.frame-hint')) {
+      if (hint.scrollHeight > hint.clientHeight) bad.push(`${hint.id} cut off`);
+    }
     for (const el of document.querySelectorAll('.frame, figcaption, .tool, .tool .label')) {
       const r = el.getBoundingClientRect();
       if (r.width === 0) continue; // not shown
@@ -35,8 +38,7 @@ const outside = (page: Page) =>
 describe('layout', () => {
   it.each(Object.entries(screens))('shows both views without scrolling on %s', async (_, size) => {
     const page = await openApp(size);
-    // System fonts differ in width: leave room for a wide one.
-    await page.addStyleTag({ content: '.tool { letter-spacing: 0.03em }' });
+    await page.evaluate(() => document.fonts.ready);
     // The arrow to choose a camera appears once the list is known.
     await page.locator('#camera-more .icon').last().waitFor();
     expect(await outside(page)).toEqual([]);

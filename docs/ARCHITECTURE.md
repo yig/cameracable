@@ -382,6 +382,15 @@ a container query puts the views side by side or on top of each other,
 whichever suits. `e2e/layout.e2e.ts` checks that nothing is cut off, down to a
 320 px wide phone.
 
+**Look** (issue #60): a 1980s home computer. `src/theme.css` holds the colours,
+the keycap buttons and the fonts for both pages: a beige case, or charcoal when
+the system is in dark mode. Green phosphor is for what a "screen" says (prompts,
+messages); red is for the one main action. Scan lines and glow only ever go on
+prompts, never over the camera or output picture, and the calibration patterns
+are not themed. The fonts (VT323, Press Start 2P; SIL Open Font License, texts
+in `public/font-licenses.txt`) are served with the app. Icons are 13×13 pixel
+drawings. `src/theme.test.ts` checks the contrast of the colours.
+
 Help texts and menus use the native Popover API; `src/ui/popovers.ts` only
 places them next to their button. Every control also has a short `title`
 hint. A new setting goes into the panel, with a paragraph in the help text of

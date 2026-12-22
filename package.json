@@ -25,6 +25,8 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@fontsource/press-start-2p": "^5.3.1",
+    "@fontsource/vt323": "^5.3.1",
     "@types/pngjs": "^6.0.5",
     "@vitejs/plugin-basic-ssl": "^2.3.0",
     "eslint": "^10.17.0",

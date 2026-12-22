@@ -3,7 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#0c0d10" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#d8ccb0" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#272523" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta
       name="description"
@@ -16,48 +17,62 @@
   </head>
   <body>
     <svg class="sprite" aria-hidden="true">
-      <symbol id="i-camera" viewBox="0 0 24 24">
+      <symbol id="i-camera" viewBox="0 0 13 13">
         <path
-          d="M4 8h3.2l1.6-2.5h6.4L16.8 8H20a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"
-        />
-        <circle cx="12" cy="13" r="3.2" />
-      </symbol>
-      <symbol id="i-calibrate" viewBox="0 0 24 24">
-        <path
-          d="M3 8V5a1 1 0 0 1 1-1h3M17 4h3a1 1 0 0 1 1 1v3M21 16v3a1 1 0 0 1-1 1h-3M7 20H4a1 1 0 0 1-1-1v-3"
-        />
-        <circle cx="12" cy="12" r="3.5" />
-        <path d="M12 6.5v2M12 15.5v2M6.5 12h2M15.5 12h2" />
-      </symbol>
-      <symbol id="i-adjust" viewBox="0 0 24 24">
-        <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
-        <circle cx="15" cy="7" r="2" />
-        <circle cx="9" cy="17" r="2" />
-      </symbol>
-      <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5v14M15.5 5v14" /></symbol>
-      <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.2v13.6L19 12z" /></symbol>
-      <symbol id="i-present" viewBox="0 0 24 24">
-        <rect x="3" y="4" width="18" height="12" rx="1.5" />
-        <path d="M12 16v4M8.5 20h7M12 13V7.5M9.5 9.8 12 7.3l2.5 2.5" />
-      </symbol>
-      <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" /></symbol>
-      <symbol id="i-copy" viewBox="0 0 24 24">
-        <rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2" />
-        <path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5" />
-      </symbol>
-      <symbol id="i-share" viewBox="0 0 24 24">
-        <path
-          d="M12 14.5V4M8.5 7 12 3.5 15.500 7M8 10.500H6.500a1 1 0 0 0-1 1V19a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-7.500a1 1 0 0 0-1-1H16"
+          d="M4 1h5v1h-5zM4 2h1v1h-1zM8 2h1v1h-1zM0 3h13v1h-13zM0 4h1v1h-1zM12 4h1v1h-1zM0 5h1v1h-1zM5 5h3v1h-3zM12 5h1v1h-1zM0 6h1v1h-1zM4 6h1v1h-1zM8 6h1v1h-1zM12 6h1v1h-1zM0 7h1v1h-1zM4 7h1v1h-1zM8 7h1v1h-1zM12 7h1v1h-1zM0 8h1v1h-1zM4 8h1v1h-1zM8 8h1v1h-1zM12 8h1v1h-1zM0 9h1v1h-1zM5 9h3v1h-3zM12 9h1v1h-1zM0 10h1v1h-1zM12 10h1v1h-1zM0 11h13v1h-13z"
         />
       </symbol>
-      <symbol id="i-close" viewBox="0 0 24 24">
-        <path d="M6.500 6.500l11 11M17.500 6.500l-11 11" />
+      <symbol id="i-calibrate" viewBox="0 0 13 13">
+        <path
+          d="M0 0h4v1h-4zM9 0h4v1h-4zM0 1h1v1h-1zM12 1h1v1h-1zM0 2h1v1h-1zM6 2h1v1h-1zM12 2h1v1h-1zM0 3h1v1h-1zM6 3h1v1h-1zM12 3h1v1h-1zM5 4h3v1h-3zM4 5h1v1h-1zM8 5h1v1h-1zM2 6h3v1h-3zM6 6h1v1h-1zM8 6h3v1h-3zM4 7h1v1h-1zM8 7h1v1h-1zM5 8h3v1h-3zM0 9h1v1h-1zM6 9h1v1h-1zM12 9h1v1h-1zM0 10h1v1h-1zM6 10h1v1h-1zM12 10h1v1h-1zM0 11h1v1h-1zM12 11h1v1h-1zM0 12h4v1h-4zM9 12h4v1h-4z"
+        />
+      </symbol>
+      <symbol id="i-adjust" viewBox="0 0 13 13">
+        <path
+          d="M8 1h3v1h-3zM0 2h9v1h-9zM10 2h3v1h-3zM8 3h3v1h-3zM2 5h3v1h-3zM0 6h3v1h-3zM4 6h9v1h-9zM2 7h3v1h-3zM8 9h3v1h-3zM0 10h9v1h-9zM10 10h3v1h-3zM8 11h3v1h-3z"
+        />
+      </symbol>
+      <symbol id="i-pause" viewBox="0 0 13 13">
+        <path
+          d="M2 1h3v1h-3zM8 1h3v1h-3zM2 2h3v1h-3zM8 2h3v1h-3zM2 3h3v1h-3zM8 3h3v1h-3zM2 4h3v1h-3zM8 4h3v1h-3zM2 5h3v1h-3zM8 5h3v1h-3zM2 6h3v1h-3zM8 6h3v1h-3zM2 7h3v1h-3zM8 7h3v1h-3zM2 8h3v1h-3zM8 8h3v1h-3zM2 9h3v1h-3zM8 9h3v1h-3zM2 10h3v1h-3zM8 10h3v1h-3zM2 11h3v1h-3zM8 11h3v1h-3z"
+        />
+      </symbol>
+      <symbol id="i-play" viewBox="0 0 13 13">
+        <path
+          d="M3 1h2v1h-2zM3 2h4v1h-4zM3 3h6v1h-6zM3 4h8v1h-8zM3 5h9v1h-9zM3 6h10v1h-10zM3 7h9v1h-9zM3 8h8v1h-8zM3 9h6v1h-6zM3 10h4v1h-4zM3 11h2v1h-2z"
+        />
+      </symbol>
+      <symbol id="i-present" viewBox="0 0 13 13">
+        <path
+          d="M0 0h13v1h-13zM0 1h1v1h-1zM12 1h1v1h-1zM0 2h1v1h-1zM6 2h1v1h-1zM12 2h1v1h-1zM0 3h1v1h-1zM5 3h3v1h-3zM12 3h1v1h-1zM0 4h1v1h-1zM4 4h5v1h-5zM12 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM12 5h1v1h-1zM0 6h1v1h-1zM6 6h1v1h-1zM12 6h1v1h-1zM0 7h1v1h-1zM12 7h1v1h-1zM0 8h13v1h-13zM6 9h1v1h-1zM6 10h1v1h-1zM3 11h7v1h-7z"
+        />
+      </symbol>
+      <symbol id="i-chevron" viewBox="0 0 13 13">
+        <path
+          d="M1 4h2v1h-2zM10 4h2v1h-2zM2 5h2v1h-2zM9 5h2v1h-2zM3 6h2v1h-2zM8 6h2v1h-2zM4 7h2v1h-2zM7 7h2v1h-2zM5 8h3v1h-3zM6 9h1v1h-1z"
+        />
+      </symbol>
+      <symbol id="i-copy" viewBox="0 0 13 13">
+        <path
+          d="M1 1h8v1h-8zM1 2h1v1h-1zM8 2h1v1h-1zM1 3h1v1h-1zM8 3h1v1h-1zM1 4h1v1h-1zM4 4h8v1h-8zM1 5h1v1h-1zM4 5h1v1h-1zM11 5h1v1h-1zM1 6h1v1h-1zM4 6h1v1h-1zM6 6h4v1h-4zM11 6h1v1h-1zM1 7h1v1h-1zM4 7h1v1h-1zM11 7h1v1h-1zM1 8h4v1h-4zM6 8h4v1h-4zM11 8h1v1h-1zM4 9h1v1h-1zM11 9h1v1h-1zM4 10h1v1h-1zM11 10h1v1h-1zM4 11h8v1h-8z"
+        />
+      </symbol>
+      <symbol id="i-share" viewBox="0 0 13 13">
+        <path
+          d="M6 0h1v1h-1zM5 1h3v1h-3zM4 2h1v1h-1zM6 2h1v1h-1zM8 2h1v1h-1zM6 3h1v1h-1zM6 4h1v1h-1zM2 5h3v1h-3zM6 5h1v1h-1zM8 5h3v1h-3zM2 6h1v1h-1zM6 6h1v1h-1zM10 6h1v1h-1zM2 7h1v1h-1zM6 7h1v1h-1zM10 7h1v1h-1zM2 8h1v1h-1zM10 8h1v1h-1zM2 9h1v1h-1zM10 9h1v1h-1zM2 10h1v1h-1zM10 10h1v1h-1zM2 11h9v1h-9z"
+        />
+      </symbol>
+      <symbol id="i-close" viewBox="0 0 13 13">
+        <path
+          d="M2 2h2v1h-2zM9 2h2v1h-2zM3 3h2v1h-2zM8 3h2v1h-2zM4 4h2v1h-2zM7 4h2v1h-2zM5 5h3v1h-3zM5 6h3v1h-3zM4 7h2v1h-2zM7 7h2v1h-2zM3 8h2v1h-2zM8 8h2v1h-2zM2 9h2v1h-2zM9 9h2v1h-2z"
+        />
       </symbol>
     </svg>
 
     <header class="brand">
       <img src="./icon.svg" alt="" width="28" height="28" />
-      <strong>CameraCable</strong>
+      <strong class="name">CameraCable</strong>
+      <span class="stripe" aria-hidden="true"></span>
     </header>
     <div class="extras">
       <button id="install" type="button" hidden>Install app</button>
@@ -171,9 +186,9 @@
             ><span class="label">Share</span>
           </button>
         </div>
-        <p class="note">
-          <span class="pulse" aria-hidden="true"></span>Looking for its patterns. Keep the whole
-          screen in view.
+        <p>
+          Looking for its patterns. Keep the whole screen in view.
+          <span class="cursor" aria-hidden="true"></span>
         </p>
       </section>
     </div>
@@ -194,8 +209,11 @@
                 <polygon id="quad-outline" points="" />
               </svg>
               <div id="camera-hint" class="frame-hint">
-                <p><strong>Point a camera at a laptop or phone screen</strong></p>
-                <p>CameraCable finds it, straightens it and cleans it up.</p>
+                <p>Ready.</p>
+                <p>
+                  Point a camera at a laptop or phone screen to straighten it.
+                  <span class="cursor" aria-hidden="true"></span>
+                </p>
               </div>
             </div>
             <figcaption>
@@ -208,7 +226,8 @@
             <div id="output-frame" class="frame">
               <canvas id="output" role="img" aria-label="The straightened screen"></canvas>
               <div id="output-hint" class="frame-hint">
-                <p>The straightened screen appears here</p>
+                <p>No signal.</p>
+                <p>The straightened screen appears here.</p>
               </div>
               <p id="present-hint" class="present-hint" hidden></p>
             </div>
