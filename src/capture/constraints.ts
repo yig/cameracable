@@ -3,12 +3,21 @@
  * Kept free of browser globals so they can be unit-tested.
  */
 
-/** Ask for a 16:9 picture near `width` pixels wide (4K by default), rear camera first. */
+/** Widest picture to ask 60 frames a second of. */
+const FAST_WIDTH = 1920;
+const FAST_FPS = 60;
+
+/**
+ * Ask for a 16:9 picture near `width` pixels wide (4K by default), rear camera
+ * first; up to 1080p at 60 frames a second. Browsers weigh size against
+ * speed: asked for 4K at 60, a camera with 1080p30 and 720p60 would give 720p
+ * (see `fasterConstraints` for those).
+ */
 export function buildConstraints(deviceId?: string, width = 3840): MediaStreamConstraints {
   const video: MediaTrackConstraints = {
     width: { ideal: width },
     height: { ideal: Math.round((width * 9) / 16) },
-    frameRate: { ideal: 30 },
+    frameRate: { ideal: width <= FAST_WIDTH ? FAST_FPS : 30 },
   };
   if (deviceId) {
     video.deviceId = { exact: deviceId };
@@ -16,6 +25,26 @@ export function buildConstraints(deviceId?: string, width = 3840): MediaStreamCo
     video.facingMode = { ideal: 'environment' };
   }
   return { video, audio: false };
+}
+
+/**
+ * A camera asked for 4K that gave 1080p or less: constraints for the same
+ * size at 60 frames a second, or null if it is larger or no faster.
+ */
+export function fasterConstraints(
+  settings: { width?: number; height?: number; frameRate?: number },
+  maxFrameRate: number | undefined,
+): MediaTrackConstraints | null {
+  const { width = 0, height = 0, frameRate = 0 } = settings;
+  // (Phones held upright may report the sides swapped.)
+  const long = Math.max(width, height);
+  if (long === 0 || long > FAST_WIDTH) return null;
+  if (frameRate > 31 || (maxFrameRate ?? 0) <= 31) return null;
+  return {
+    width: { ideal: long },
+    height: { ideal: Math.min(width, height) },
+    frameRate: { ideal: FAST_FPS },
+  };
 }
 
 /** Turn a getUserMedia failure into a message a presenter can act on. */
@@ -58,6 +87,7 @@ export interface ExtendedCapabilities {
   exposureMode?: AutoMode[];
   whiteBalanceMode?: AutoMode[];
   exposureCompensation?: { min: number; max: number; step: number };
+  frameRate?: { max?: number };
 }
 
 export type ModeKey = 'focusMode' | 'exposureMode' | 'whiteBalanceMode';

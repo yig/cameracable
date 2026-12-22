@@ -5,6 +5,7 @@ import {
   describeCameraError,
   errorName,
   exposureHeld,
+  fasterConstraints,
   type ExtendedCapabilities,
 } from './constraints';
 
@@ -87,6 +88,16 @@ export class Camera {
     });
     const id = this.track?.getSettings().deviceId;
     if (id) localStorage.setItem(DEVICE_KEY, id);
+
+    const faster = fasterConstraints(
+      this.track?.getSettings() ?? {},
+      this.capabilities().frameRate?.max,
+    );
+    // (At 1080p and less the first request asked for it already.)
+    if (faster && this.idealWidth > 1920) {
+      await this.track?.applyConstraints(faster).catch(() => undefined);
+      if (generation !== this.generation) return null;
+    }
 
     this.video.srcObject = this.stream;
     await this.video.play().catch(() => undefined);

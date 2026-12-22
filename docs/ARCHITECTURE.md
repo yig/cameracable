@@ -294,14 +294,20 @@ image set `Renderer.fullDetail` for the full size. Mipmaps are made only when
 an image is drawn smaller than it is (`RenderTarget.useMipmaps`), and passes
 that would only copy are skipped.
 
-**Frame rate** (issue #33). Rendering runs once per camera frame
+**Frame rate** (issues #33, #61). The camera is asked for 60 frames a second
+up to 1080p, and for 30 at 4K: asked for 4K at 60, browsers may trade the size
+for speed. A camera that has no 4K is asked for 60 once it is open
+(`fasterConstraints`). Rendering runs once per camera frame
 (`requestVideoFrameCallback`), which also reports how many camera frames
-the browser presented. When we render fewer than 85% of them over 3 s,
+the browser presented. When we render fewer than 85% of them (of 30 a second, if the
+camera is faster) over 3 s,
 `SpeedGovernor` asks the app to turn off the costliest remaining step
 (**Keep up with the camera**, on by default): super-resolution, then moiré
 reduction, then denoising, then sharpening, one per window so each step's
 effect is seen first. Turned-off steps are named in the last line of the Adjust panel and come
-back when ticked again. Opening the app with `?profile` shows the GPU time
+back when ticked again. The denoising and sharpening shaders read between pixels, so that
+the texture unit averages neighbours for them, with the same result as
+reading every pixel. Opening the app with `?profile` shows the GPU time
 of each pass (timer queries, or with `?profile=finish` wall-clock time with
 a one-pixel read after each pass, for GPUs whose timers read zero).
 

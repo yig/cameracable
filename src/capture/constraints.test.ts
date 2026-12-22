@@ -5,6 +5,7 @@ import {
   canLockAuto,
   describeCameraError,
   exposureHeld,
+  fasterConstraints,
 } from './constraints';
 
 describe('buildConstraints', () => {
@@ -21,10 +22,36 @@ describe('buildConstraints', () => {
     expect(video.height).toEqual({ ideal: 1080 });
   });
 
+  it('asks for 60 frames a second up to 1080p', () => {
+    const rate = (w?: number) =>
+      (buildConstraints(undefined, w).video as MediaTrackConstraints).frameRate;
+    expect(rate(1280)).toEqual({ ideal: 60 });
+    expect(rate(1920)).toEqual({ ideal: 60 });
+    expect(rate()).toEqual({ ideal: 30 });
+  });
+
   it('uses the exact device when one is chosen', () => {
     const video = buildConstraints('abc').video as MediaTrackConstraints;
     expect(video.deviceId).toEqual({ exact: 'abc' });
     expect(video.facingMode).toBeUndefined();
+  });
+});
+
+describe('fasterConstraints', () => {
+  const hd = { width: 1920, height: 1080, frameRate: 30 };
+
+  it('asks for the same size at 60 frames a second', () => {
+    const wanted = { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60 } };
+    expect(fasterConstraints(hd, 60)).toEqual(wanted);
+    expect(fasterConstraints({ ...hd, width: 1080, height: 1920 }, 60)).toEqual(wanted);
+  });
+
+  it('leaves larger pictures and cameras that are no faster alone', () => {
+    expect(fasterConstraints({ width: 3840, height: 2160, frameRate: 30 }, 60)).toBeNull();
+    expect(fasterConstraints(hd, 30)).toBeNull();
+    expect(fasterConstraints(hd, undefined)).toBeNull();
+    expect(fasterConstraints({ ...hd, frameRate: 60 }, 60)).toBeNull();
+    expect(fasterConstraints({}, 60)).toBeNull();
   });
 });
 

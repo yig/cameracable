@@ -17,8 +17,11 @@ uniform float uLuma;     // brightness ripple smoothing, 0 = off, 1 = full
 in vec2 vUv;
 out vec4 outColor;
 
-const int RADIUS = 12;
-const float SIGMA_S = 6.0;    // spatial, in taps
+// Reads are 1.5 taps apart, reaching 12 taps. At 2 apart (fewer reads still),
+// ripples with a period of the spacing came through at projector sizes.
+const int RADIUS = 8;
+const float SPACING = 1.5;    // in taps
+const float SIGMA_S = 4.0;    // spatial, in reads
 const float SIGMA_R = 0.08;   // brightness similarity for chroma
 const float SIGMA_L = 0.05;   // relative brightness similarity for brightness
 
@@ -36,7 +39,7 @@ void main() {
   float ysum = 0.0;
   float lsum = 0.0;
   for (int k = -RADIUS; k <= RADIUS; k++) {
-    vec3 c = texture(uImage, vUv + float(k) * uStep).rgb;
+    vec3 c = texture(uImage, vUv + float(k) * SPACING * uStep).rgb;
     float y = luma(c);
     float dyv = y - y0;
     float ws = -float(k * k) / (2.0 * SIGMA_S * SIGMA_S);

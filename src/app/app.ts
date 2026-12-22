@@ -108,6 +108,8 @@ export class App {
   private profiler: Profiler | null = null;
   private profileText = '';
   private lastProfile = 0;
+  /** When the technical line was last updated. */
+  private lastInfo = 0;
   /** What keeping up with the camera turned off, for the info line. */
   private shed: string[] = [];
   private readonly sharpTextToggle = byId<HTMLInputElement>('sharp-text');
@@ -619,7 +621,11 @@ export class App {
       // no reason to give up an enhancement.
       if (this.session || this.sharpTextBusy || this.detailWaiters.length > 0) this.speed.reset();
       else if (this.speed.frame(now, presented) && this.keepUpToggle.checked) this.shedStep();
-      this.showInfo();
+      // (Changing text makes the browser lay out the page again.)
+      if (now - this.lastInfo >= 250) {
+        this.lastInfo = now;
+        this.showInfo();
+      }
     };
     this.stopLoop = runFrameLoop(this.camera.video, onFrame, (err) => {
       this.setMessage(

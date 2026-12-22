@@ -20,20 +20,22 @@ void main() {
     outColor = vec4(c, 1.0);
     return;
   }
-  // 5×5 binomial blur; range of the 13-pixel diamond around it for the clamp.
-  const float B[5] = float[5](1.0, 4.0, 6.0, 4.0, 1.0);
-  vec3 blur = vec3(0.0);
+  // 5×5 binomial blur (1 4 6 4 1 along each axis), and the range of the
+  // 13-pixel diamond in it for the clamp. The diamond needs its pixels one by
+  // one; the three outside it in each corner come in one bilinear read
+  // together with the diamond's own corner, placed by their weights (4 to 1).
+  vec3 blur = 36.0 * c;
   vec3 mn = c;
   vec3 mx = c;
-  for (int dy = -2; dy <= 2; dy++) {
-    for (int dx = -2; dx <= 2; dx++) {
-      vec3 s = texture(uImage, vUv + vec2(float(dx), float(dy)) * uTexel).rgb;
-      blur += s * B[dx + 2] * B[dy + 2];
-      if (abs(dx) + abs(dy) <= 2) {
-        mn = min(mn, s);
-        mx = max(mx, s);
-      }
-    }
+  for (int i = 0; i < 4; i++) {
+    vec2 axis = i == 0 ? vec2(1, 0) : i == 1 ? vec2(-1, 0) : i == 2 ? vec2(0, 1) : vec2(0, -1);
+    vec2 diagonal = vec2(axis.x - axis.y, axis.x + axis.y);
+    vec3 near = texture(uImage, vUv + axis * uTexel).rgb;
+    vec3 far = texture(uImage, vUv + 2.0 * axis * uTexel).rgb;
+    vec3 corner = texture(uImage, vUv + diagonal * uTexel).rgb;
+    blur += 24.0 * near + 6.0 * far + 25.0 * texture(uImage, vUv + 1.2 * diagonal * uTexel).rgb;
+    mn = min(mn, min(near, min(far, corner)));
+    mx = max(mx, max(near, max(far, corner)));
   }
   blur /= 256.0;
   vec3 sharp = c + 4.0 * uAmount * (c - blur);

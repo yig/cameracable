@@ -15,13 +15,14 @@ uniform float uReset;     // 1 = ignore history (corners or size changed)
 in vec2 vUv;
 out vec4 outColor;
 
-// 3×3 mean, so single noisy pixels do not look like motion.
+// 3×3 mean, so single noisy pixels do not look like motion. Halfway between
+// two pixels the texture unit returns their average, so along each axis one
+// read there (weight 2/3) and one of the third pixel (1/3) cover all three:
+// 4 reads instead of 9.
 vec3 mean3(sampler2D t) {
-  vec3 s = vec3(0.0);
-  for (int j = -1; j <= 1; j++) {
-    for (int i = -1; i <= 1; i++) s += texture(t, vUv + vec2(i, j) * uTexel).rgb;
-  }
-  return s / 9.0;
+  vec4 p = vUv.xyxy + vec4(0.5, 0.5, -1.0, -1.0) * uTexel.xyxy;
+  return (4.0 * texture(t, p.xy).rgb + 2.0 * texture(t, p.zy).rgb + 2.0 * texture(t, p.xw).rgb +
+          texture(t, p.zw).rgb) / 9.0;
 }
 
 void main() {

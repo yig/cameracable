@@ -31,7 +31,8 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the technical design.
 
 On phones and tablets the app starts light, to stay fast and within their
 memory: a 1080p picture and every enhancement off. Turn on the ones you want
-under **Adjust**, or pick 4K under **Resolution** there. Your choices are remembered.
+under **Adjust**, or pick 4K under **Resolution** there. (1080p runs at up to 60
+frames a second if the camera can; 4K usually at 30.) Your choices are remembered.
 If the page runs out of memory and the browser reloads it, it starts again
 with less turned on, and says so.
 

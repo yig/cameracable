@@ -4,7 +4,7 @@
  * presented (requestVideoFrameCallback's `presentedFrames`): while we keep
  * up they are equal, and when rendering is too slow the browser skips camera
  * frames. Over a window of a few seconds, rendering fewer than `KEEP_UP` of
- * them asks for the next step to be shed; then a fresh window starts, so
+ * them, or of `ENOUGH_FPS` if the camera is faster than that, asks for the next step to be shed; then a fresh window starts, so
  * the effect of each step is seen before the next one goes.
  */
 export class SpeedGovernor {
@@ -30,10 +30,11 @@ export class SpeedGovernor {
     if (now - this.start.time < this.windowMs) return false;
     const shown = presented - this.start.presented;
     const drawn = this.rendered - this.start.rendered;
-    const camera = (shown * 1000) / (now - this.start.time);
+    const seconds = (now - this.start.time) / 1000;
+    const camera = shown / seconds;
     this.start = { time: now, rendered: this.rendered, presented };
     // A camera this slow is not something enhancement steps are blocking.
-    return camera >= MIN_CAMERA_FPS && drawn < KEEP_UP * shown;
+    return camera >= MIN_CAMERA_FPS && drawn < KEEP_UP * Math.min(shown, ENOUGH_FPS * seconds);
   }
 
   /** Start over, e.g. after the camera or the settings changed. */
@@ -44,3 +45,5 @@ export class SpeedGovernor {
 
 const KEEP_UP = 0.85;
 const MIN_CAMERA_FPS = 5;
+/** Smooth enough not to give up quality for more. */
+const ENOUGH_FPS = 30;

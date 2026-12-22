@@ -20,6 +20,17 @@ describe('SpeedGovernor', () => {
     expect(sheds).toBe(3);
   });
 
+  it('keeps the steps while a 60 fps camera is rendered at 30, but not at 20', () => {
+    const sheds = (every: number) => {
+      const g = new SpeedGovernor();
+      let n = 0;
+      for (let f = 0; f < 600; f += every) if (g.frame((f * 1000) / 60, f)) n++;
+      return n;
+    };
+    expect(sheds(2)).toBe(0);
+    expect(sheds(3)).toBeGreaterThan(0);
+  });
+
   it('never sheds without a presented-frame count', () => {
     const g = new SpeedGovernor();
     for (let i = 0; i < 300; i++) expect(g.frame(i * 100, undefined)).toBe(false);
